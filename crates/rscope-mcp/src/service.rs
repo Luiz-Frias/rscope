@@ -92,19 +92,9 @@ impl RscopeService {
             _ => Direction::Both,
         };
 
-        // Phase 1: resolve file OUTSIDE the mutex (expensive I/O)
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
-            Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
-        };
-
-        // Phase 2: graph operations INSIDE the mutex (fast, CPU-bound)
         match self.state.with_graph(|graph| {
-            tools::blast_radius::execute(graph, &params.function, &target_file, depth, dir)
+            let target = tools::resolve_target_file(graph, &params.function, params.file.as_deref())?;
+            tools::blast_radius::execute(graph, &params.function, &target, depth, dir)
         }) {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
@@ -118,17 +108,9 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(1) as usize;
 
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
-            Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
-        };
-
         match self.state.with_graph(|graph| {
-            tools::callers::execute(graph, &params.function, &target_file, depth)
+            let target = tools::resolve_target_file(graph, &params.function, params.file.as_deref())?;
+            tools::callers::execute(graph, &params.function, &target, depth)
         }) {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
@@ -142,17 +124,9 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
-            Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
-        };
-
         match self.state.with_graph(|graph| {
-            tools::calls::execute(graph, &params.function, &target_file, depth)
+            let target = tools::resolve_target_file(graph, &params.function, params.file.as_deref())?;
+            tools::calls::execute(graph, &params.function, &target, depth)
         }) {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
@@ -182,17 +156,9 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
-            Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
-        };
-
         match self.state.with_graph(|graph| {
-            tools::impact::execute(graph, &params.function, &target_file, depth)
+            let target = tools::resolve_target_file(graph, &params.function, params.file.as_deref())?;
+            tools::impact::execute(graph, &params.function, &target, depth)
         }) {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
@@ -206,23 +172,9 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
-            Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
-        };
-
         match self.state.with_graph(|graph| {
-            tools::trace_data::execute(
-                graph,
-                &params.function,
-                &params.expression,
-                &target_file,
-                depth,
-            )
+            let target = tools::resolve_target_file(graph, &params.function, params.file.as_deref())?;
+            tools::trace_data::execute(graph, &params.function, &params.expression, &target, depth)
         }) {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),

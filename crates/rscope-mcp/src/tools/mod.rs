@@ -12,51 +12,29 @@ pub mod trace_data;
 
 use std::path::{Path, PathBuf};
 
-use rscope_core::callgraph::{CallTreeNode, walk_project_files};
+use rscope_core::callgraph::CallTreeNode;
 use rscope_core::filter::is_noise_callee;
-use rscope_core::parser::lang::detect_language;
-use rscope_core::parser::provider::TreeSitterProvider;
 use rscope_format::types::DisplayNode;
 
-/// Resolve a target file for a symbol query.
+/// Resolve a target file for a symbol query using the CallGraph's cache.
 ///
-/// If `file` is provided, returns it directly. Otherwise scans the project
-/// to find which file contains the symbol.
-///
-/// **This is intentionally separate from `with_graph`** — file resolution
-/// does expensive I/O (walking + parsing every file) and must NOT hold the
-/// CallGraph mutex. Call this *before* `with_graph`.
+/// If `file` is provided, returns it directly. Otherwise uses
+/// `graph.find_symbol_file()` which leverages cached FileCallData
+/// from previous operations — near-free after the first project scan.
 pub fn resolve_target_file(
-    project_root: &Path,
+    graph: &mut rscope_core::callgraph::CallGraph,
     function: &str,
     file: Option<&str>,
 ) -> Result<PathBuf, rscope_core::error::RscopeError> {
     match file {
         Some(f) => Ok(Path::new(f).to_path_buf()),
-        None => find_symbol_file(project_root, function).ok_or_else(|| {
+        None => graph.find_symbol_file(function).ok_or_else(|| {
             rscope_core::error::RscopeError::SymbolNotFound {
                 name: function.to_string(),
                 file: "project-wide scan".to_string(),
             }
         }),
     }
-}
-
-/// Scan the project to find which file contains a given symbol.
-fn find_symbol_file(project_root: &Path, symbol: &str) -> Option<PathBuf> {
-    let provider = TreeSitterProvider::new();
-
-    for file in walk_project_files(project_root) {
-        if detect_language(&file).is_none() {
-            continue;
-        }
-        if let Ok(symbols) = provider.list_symbols(&file) {
-            if symbols.iter().any(|s| s.name == symbol) {
-                return Some(file);
-            }
-        }
-    }
-    None
 }
 
 /// Convert a core CallTreeNode to a format DisplayNode, filtering noise callees.

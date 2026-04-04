@@ -336,6 +336,41 @@ impl CallGraph {
         self.project_files.as_deref().unwrap_or(&[])
     }
 
+    /// Find which project file contains a given symbol.
+    ///
+    /// Uses the CallGraph's internal file cache — files already parsed by
+    /// previous operations are checked via cached `symbol_metadata`, avoiding
+    /// redundant I/O. Files not yet parsed are loaded lazily via `build_file`.
+    ///
+    /// Returns `None` if the symbol isn't found in any project file.
+    pub fn find_symbol_file(&mut self, symbol: &str) -> Option<PathBuf> {
+        // First check files already in the cache (free — no I/O)
+        for (path, data) in &self.data {
+            if data.symbol_metadata.contains_key(symbol)
+                || data.calls_by_symbol.contains_key(symbol)
+            {
+                return Some(path.clone());
+            }
+        }
+
+        // Walk uncached project files, parsing each (cached by mtime for future calls)
+        let files: Vec<PathBuf> = self.project_files().to_vec();
+        for file in files {
+            if self.data.contains_key(&file) {
+                continue; // Already checked above
+            }
+            if let Ok(data) = self.build_file(&file) {
+                if data.symbol_metadata.contains_key(symbol)
+                    || data.calls_by_symbol.contains_key(symbol)
+                {
+                    return Some(file);
+                }
+            }
+        }
+
+        None
+    }
+
     /// Build the reverse index by scanning all project files.
     ///
     /// For each file, builds the call data (if not cached), then for each
