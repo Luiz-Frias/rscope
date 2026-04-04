@@ -1,0 +1,103 @@
+//! Persistent CallGraph state with TTL-based cache invalidation.
+//!
+//! The graph is lazily initialized on first tool call and reused across
+//! subsequent calls within the TTL window. Individual files are still
+//! validated by mtime inside the CallGraph's FileParser cache.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use rscope_core::callgraph::CallGraph;
+use rscope_core::error::RscopeError;
+
+/// TTL for the project-level CallGraph cache.
+///
+/// 30s balances freshness (agent edits files between queries) with
+/// performance (avoid re-scanning for rapid-fire queries). Individual
+/// file contents are still mtime-checked by the parser cache.
+const CACHE_TTL: Duration = Duration::from_secs(30);
+
+struct CacheEntry {
+    graph: Option<CallGraph>,
+    created_at: Option<Instant>,
+}
+
+/// Thread-safe, TTL-cached CallGraph state.
+///
+/// Provides `with_graph` for closure-based mutable access that handles
+/// lazy initialization and TTL expiry automatically.
+pub struct GraphState {
+    inner: Mutex<CacheEntry>,
+    project_root: PathBuf,
+}
+
+impl std::fmt::Debug for GraphState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GraphState")
+            .field("project_root", &self.project_root)
+            .field("cached", &self.inner.lock().ok().map(|e| e.graph.is_some()))
+            .finish()
+    }
+}
+
+impl GraphState {
+    /// Create a new GraphState for a project root directory.
+    pub fn new(project_root: PathBuf) -> Self {
+        Self {
+            inner: Mutex::new(CacheEntry {
+                graph: None,
+                created_at: None,
+            }),
+            project_root,
+        }
+    }
+
+    /// The project root this state is bound to.
+    pub fn project_root(&self) -> &Path {
+        &self.project_root
+    }
+
+    /// Run a closure with mutable access to the CallGraph.
+    ///
+    /// Lazily initializes the graph on first call. Rebuilds if TTL expired.
+    /// The mutex is held for the duration of the closure — keep work fast.
+    pub fn with_graph<F, R>(&self, f: F) -> Result<R, RscopeError>
+    where
+        F: FnOnce(&mut CallGraph) -> Result<R, RscopeError>,
+    {
+        let mut entry = self.inner.lock().map_err(|e| RscopeError::InvalidRequest {
+            message: format!("graph state lock poisoned: {e}"),
+        })?;
+
+        let stale = entry
+            .created_at
+            .map(|t| t.elapsed() > CACHE_TTL)
+            .unwrap_or(true);
+
+        if stale || entry.graph.is_none() {
+            log::info!(
+                "initializing CallGraph for {} (stale={})",
+                self.project_root.display(),
+                stale
+            );
+            entry.graph = Some(CallGraph::new(self.project_root.clone()));
+            entry.created_at = Some(Instant::now());
+        }
+
+        let graph = entry.graph.as_mut().ok_or_else(|| RscopeError::InvalidRequest {
+            message: "graph unexpectedly None after initialization".to_string(),
+        })?;
+
+        f(graph)
+    }
+
+    /// Force-invalidate the cache. Next `with_graph` call will rebuild.
+    pub fn invalidate(&self) {
+        if let Ok(mut entry) = self.inner.lock() {
+            entry.graph = None;
+            entry.created_at = None;
+            log::info!("CallGraph cache invalidated");
+        }
+    }
+}
