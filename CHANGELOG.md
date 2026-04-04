@@ -2,6 +2,19 @@
 
 All notable changes to rscope are documented here.
 
+## [0.2.1] - 2026-04-04
+
+### Added
+- **File watcher**: auto-invalidates CallGraph cache when source files change (`.rs`, `.py`, `.ts`, `.tsx`, `.js`, `.jsx`) with 200ms debounce
+- **`--tree` flag on `callers`**: opt-in hierarchical tree view via `trace_to` (entry point → ... → target) with shared-prefix collapsing
+
+### Fixed
+- **CLI `callers` + `calls` commands**: wired to core engine (were stubs printing "not yet implemented")
+- **`files_touched`**: now counts target file + all files in caller/callee trees (was hardcoded 0)
+- **Noise filter**: handles qualified paths (`HashMap::new`, `serde_json::from_slice`), enum variants (`Some`, `Err`), external crate prefixes (`std::`, `tokio::`), IO/process methods (`spawn`, `stdin`, `args`)
+- **`map` depth**: `src/` and `lib/` directories don't consume depth levels, so `--depth 2` reaches source files in Rust workspace layouts
+- **Version**: all crate versions bumped to match release tag
+
 ## [0.2.0] - 2026-04-04
 
 ### Added

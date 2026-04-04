@@ -1,6 +1,6 @@
 [package]
 name = "rscope-format"
-version = "0.2.0"
+version = "0.2.1"
 description = "AI-optimized output formatters for rscope"
 edition.workspace = true
 license.workspace = true
