@@ -39,18 +39,18 @@ pub(crate) fn node_range_with_decorators(node: &Node, source: &str, lang: LangId
                     // Include /** ... */ doc comments
                     || (kind == "block_comment"
                         && node_text(source, &prev).starts_with("/**"))
-            }
+            },
             LangId::TypeScript | LangId::Tsx | LangId::JavaScript => {
                 // Include @decorator
                 kind == "decorator"
                     // Include /** JSDoc */ comments
                     || (kind == "comment"
                         && node_text(source, &prev).starts_with("/**"))
-            }
+            },
             LangId::Python => {
                 // Decorators are handled by decorated_definition capture
                 false
-            }
+            },
         };
 
         if should_include {
@@ -98,18 +98,15 @@ pub(crate) fn extract_signature(source: &str, node: &Node) -> String {
             '{' if depth == 0 => {
                 sig_end = i;
                 break;
-            }
-            _ => {}
+            },
+            _ => {},
         }
     }
 
     let raw_sig = &text[..sig_end];
 
     // Collapse multi-line to single line, normalize whitespace
-    let collapsed: String = raw_sig
-        .split_whitespace()
-        .collect::<Vec<&str>>()
-        .join(" ");
+    let collapsed: String = raw_sig.split_whitespace().collect::<Vec<&str>>().join(" ");
 
     collapsed
 }

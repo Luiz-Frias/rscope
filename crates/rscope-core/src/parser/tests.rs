@@ -4,7 +4,7 @@ mod tests {
 
     use crate::error::RscopeError;
     use crate::parser::cache::FileParser;
-    use crate::parser::lang::{detect_language, LangId};
+    use crate::parser::lang::{LangId, detect_language};
     use crate::parser::provider::TreeSitterProvider;
     use crate::symbols::{Symbol, SymbolKind};
 
@@ -81,7 +81,7 @@ mod tests {
                     message
                 );
                 assert!(message.contains("txt"), "msg: {}", message);
-            }
+            },
             other => panic!("expected InvalidRequest, got {:?}", other),
         }
     }
@@ -394,7 +394,10 @@ mod tests {
         .unwrap();
 
         let provider = TreeSitterProvider::new();
-        let config_canon = std::fs::canonicalize(&config).unwrap().display().to_string();
+        let config_canon = std::fs::canonicalize(&config)
+            .unwrap()
+            .display()
+            .to_string();
 
         // Helper: canonicalize file paths from results for macOS /var vs /private/var comparison
         let canon = |path: &str| -> String {

@@ -12,7 +12,10 @@ pub fn detect_project_root(explicit: Option<&Path>) -> Result<PathBuf, String> {
         if root.is_dir() {
             return Ok(root.to_path_buf());
         }
-        return Err(format!("specified root is not a directory: {}", root.display()));
+        return Err(format!(
+            "specified root is not a directory: {}",
+            root.display()
+        ));
     }
 
     let cwd = env::current_dir().map_err(|e| format!("cannot determine cwd: {e}"))?;

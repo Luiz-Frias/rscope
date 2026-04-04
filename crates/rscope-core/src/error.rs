@@ -38,7 +38,10 @@ pub enum RscopeError {
 /// Format the display string for `ScopeNotFound`.
 fn format_scope_not_found(scope: &str, available: &[String], file: &str) -> String {
     if available.is_empty() {
-        format!("scope '{}' not found in {} (no scopes available)", scope, file)
+        format!(
+            "scope '{}' not found in {} (no scopes available)",
+            scope, file
+        )
     } else {
         format!(
             "scope '{}' not found in {}, available: [{}]",

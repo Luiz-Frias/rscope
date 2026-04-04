@@ -31,12 +31,12 @@ pub fn resolve_rust_use_path(
         "crate" => {
             // Absolute from crate root
             (mod_tree.crate_root().to_path_buf(), &segments[1..])
-        }
+        },
         "self" => {
             // Relative to current module's directory
             let dir = module_dir_for_file(from_file);
             (dir, &segments[1..])
-        }
+        },
         "super" => {
             // Parent module directory — each `super` pops one level
             let mut dir = module_dir_for_file(from_file);
@@ -46,11 +46,11 @@ pub fn resolve_rust_use_path(
                 i += 1;
             }
             (dir, &segments[i..])
-        }
+        },
         _ => {
             // External crate or bare name — not resolvable within this crate
             return None;
-        }
+        },
     };
 
     if rest.is_empty() {
@@ -113,7 +113,11 @@ pub fn resolve_rust_use_path(
 /// For `src/foo/bar.rs` → `src/foo/`
 /// For `src/foo/mod.rs` → `src/foo/`
 fn module_dir_for_file(file: &Path) -> PathBuf {
-    if file.file_name().map(|n| n == "mod.rs" || n == "lib.rs" || n == "main.rs") == Some(true) {
+    if file
+        .file_name()
+        .map(|n| n == "mod.rs" || n == "lib.rs" || n == "main.rs")
+        == Some(true)
+    {
         // mod.rs/lib.rs/main.rs: the module IS the parent directory
         file.parent().unwrap_or(file).to_path_buf()
     } else {
@@ -219,7 +223,10 @@ mod tests {
             "crate::config::load_config",
             &dir.path().join("src/lib.rs"),
         );
-        assert!(result.is_some(), "should resolve crate::config::load_config");
+        assert!(
+            result.is_some(),
+            "should resolve crate::config::load_config"
+        );
         let (file, sym) = result.unwrap();
         assert!(file.ends_with("config.rs"), "file={}", file.display());
         assert_eq!(sym, "load_config");

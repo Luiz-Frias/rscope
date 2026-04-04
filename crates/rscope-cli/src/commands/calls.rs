@@ -29,7 +29,7 @@ pub fn run(
                 eprintln!("error: symbol '{function}' not found in project");
                 eprintln!("  hint: use --file to specify the source file");
                 return;
-            }
+            },
         },
     };
 
@@ -38,13 +38,14 @@ pub fn run(
         Err(e) => {
             eprintln!("error: {e}");
             return;
-        }
+        },
     };
 
-    let signature = graph
-        .build_file(&target_file)
-        .ok()
-        .and_then(|data| data.symbol_metadata.get(function).and_then(|m| m.signature.clone()));
+    let signature = graph.build_file(&target_file).ok().and_then(|data| {
+        data.symbol_metadata
+            .get(function)
+            .and_then(|m| m.signature.clone())
+    });
 
     let mut files_set = std::collections::HashSet::new();
     files_set.insert(target_file.display().to_string());

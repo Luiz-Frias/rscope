@@ -200,10 +200,10 @@ export function funcB() {
                     file
                 );
                 assert_eq!(symbol, "helper");
-            }
+            },
             EdgeResolution::Unresolved { callee_name } => {
                 panic!("Expected resolved, got unresolved: {}", callee_name);
-            }
+            },
         }
     }
 
@@ -225,10 +225,10 @@ export function funcB() {
                     file
                 );
                 assert_eq!(symbol, "add");
-            }
+            },
             EdgeResolution::Unresolved { callee_name } => {
                 panic!("Expected resolved, got unresolved: {}", callee_name);
-            }
+            },
         }
     }
 
@@ -250,10 +250,10 @@ export function funcB() {
                     file
                 );
                 assert_eq!(symbol, "helper");
-            }
+            },
             EdgeResolution::Unresolved { callee_name } => {
                 panic!("Expected resolved, got unresolved: {}", callee_name);
-            }
+            },
         }
     }
 

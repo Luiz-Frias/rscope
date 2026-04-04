@@ -5,6 +5,7 @@
 
 pub mod callgraph;
 pub mod calls;
+pub mod context;
 pub mod error;
 pub mod filter;
 pub mod fuzzy_match;

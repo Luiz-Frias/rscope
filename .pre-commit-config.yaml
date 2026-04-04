@@ -2,7 +2,7 @@
 # PRE-COMMIT CONFIGURATION — rscope
 # =============================================================================
 # Quality gates for Rust workspace. Mirrors bench-lab-rs patterns.
-# Uses prek (Rust-based pre-commit) for execution.
+# All cargo hooks use RUSTUP_TOOLCHAIN=1.94.1 to override parent mise context.
 # =============================================================================
 
 minimum_pre_commit_version: "3.7.0"
@@ -23,7 +23,8 @@ exclude: |
     \.cursor/|
     \.DS_Store|
     CHANGELOG\.md|
-    LICENSE.*
+    LICENSE.*|
+    logs/
   )
 
 repos:
@@ -70,10 +71,11 @@ repos:
   # =============================================================================
   # RUST QUALITY & TESTING
   # =============================================================================
+  # All cargo hooks use local entries with explicit RUSTUP_TOOLCHAIN=1.94.1
+  # to prevent parent mise (bench-lab-rs nightly) from overriding stable.
+  #
   # ⚠️  CARGO LOCK CONTENTION GUARD:
-  # All cargo-based hooks that write to target/ MUST include:
-  #   require_serial: true
-  # Without this, parallel hook execution causes intermittent lock errors.
+  # All hooks that write to target/ MUST include require_serial: true.
 
   - repo: https://github.com/ComPWA/taplo-pre-commit
     rev: v0.9.3
@@ -82,46 +84,49 @@ repos:
         name: taplo (TOML format)
         stages: [pre-commit]
 
-  - repo: https://github.com/AndrejOrsula/pre-commit-cargo
-    rev: 0.5.0
+  - repo: local
     hooks:
       - id: cargo-fmt
-        name: cargo fmt (format)
+        name: cargo fmt (autofix)
+        entry: env RUSTUP_TOOLCHAIN=1.94.1 cargo fmt --all
+        language: system
         stages: [pre-commit]
-        args: ["--all"]
+        files: \.rs$
+        pass_filenames: false
 
       - id: cargo-clippy
-        name: cargo clippy (production — no allows)
+        name: cargo clippy (autofix + deny)
+        entry: >-
+          env RUSTUP_TOOLCHAIN=1.94.1 cargo clippy
+          --fix --allow-dirty --allow-staged
+          --workspace --lib --bins --all-features --
+          -D warnings
+          -D clippy::unwrap_used
+          -D clippy::expect_used
+          -D clippy::panic
+          -D clippy::allow_attributes
+          -W clippy::await_holding_lock
+          -W clippy::dbg_macro
+          -W clippy::todo
+          -W clippy::unimplemented
+          -D unused_must_use
+        language: system
         stages: [pre-commit]
+        files: \.(rs|toml)$
+        pass_filenames: false
         require_serial: true
-        args:
-          [
-            "--workspace",
-            "--lib",
-            "--bins",
-            "--all-features",
-            "--",
-            "-D", "warnings",
-            "-D", "clippy::unwrap_used",
-            "-D", "clippy::expect_used",
-            "-D", "clippy::panic",
-            "-D", "clippy::allow_attributes",
-            "-W", "clippy::await_holding_lock",
-            "-W", "clippy::dbg_macro",
-            "-W", "clippy::todo",
-            "-W", "clippy::unimplemented",
-            "-D", "unused_must_use",
-          ]
 
       - id: cargo-deny-check
         name: cargo deny (advisories + licenses)
+        entry: env RUSTUP_TOOLCHAIN=1.94.1 cargo deny check
+        language: system
         stages: [pre-push]
+        files: Cargo\.(toml|lock)$
+        pass_filenames: false
 
-  - repo: local
-    hooks:
       - id: cargo-audit
         name: cargo audit (CVE scan)
-        entry: cargo audit
+        entry: env RUSTUP_TOOLCHAIN=1.94.1 cargo audit
         language: system
         stages: [pre-push]
         files: Cargo\.(toml|lock)$
@@ -129,7 +134,7 @@ repos:
 
       - id: cargo-machete
         name: cargo machete (unused deps)
-        entry: cargo machete --skip-target-dir
+        entry: env RUSTUP_TOOLCHAIN=1.94.1 cargo machete --skip-target-dir
         language: system
         stages: [pre-push]
         files: Cargo\.toml$
@@ -137,7 +142,7 @@ repos:
 
       - id: cargo-nextest-unit
         name: cargo nextest (unit)
-        entry: cargo nextest run --workspace --lib --all-features
+        entry: env RUSTUP_TOOLCHAIN=1.94.1 cargo nextest run --workspace --lib --all-features
         language: system
         stages: [pre-commit]
         files: \.(rs|toml)$
@@ -146,7 +151,7 @@ repos:
 
       - id: cargo-nextest-all
         name: cargo nextest (all targets)
-        entry: cargo nextest run --workspace --all-targets --all-features
+        entry: env RUSTUP_TOOLCHAIN=1.94.1 cargo nextest run --workspace --all-targets --all-features
         language: system
         stages: [pre-push]
         files: \.(rs|toml)$
@@ -155,7 +160,7 @@ repos:
 
       - id: cargo-test-doc
         name: cargo test (doc tests)
-        entry: cargo test --workspace --doc --all-features
+        entry: env RUSTUP_TOOLCHAIN=1.94.1 cargo test --workspace --doc --all-features
         language: system
         stages: [pre-push]
         files: \.(rs|toml)$

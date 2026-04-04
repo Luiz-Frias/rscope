@@ -2,9 +2,7 @@
 
 use tree_sitter::{Node, Tree};
 
-use super::types::{
-    ImportBlock, ImportGroup, ImportKind, ImportStatement, import_byte_range,
-};
+use super::types::{ImportBlock, ImportGroup, ImportKind, ImportStatement, import_byte_range};
 
 /// Classify a Rust use path into a group.
 pub fn classify_group_rs(module_path: &str) -> ImportGroup {
@@ -29,10 +27,10 @@ pub(crate) fn parse_rs_imports(source: &str, tree: &Tree) -> ImportBlock {
 
     loop {
         let node = cursor.node();
-        if node.kind() == "use_declaration" {
-            if let Some(imp) = parse_rs_use_declaration(source, &node) {
-                imports.push(imp);
-            }
+        if node.kind() == "use_declaration"
+            && let Some(imp) = parse_rs_use_declaration(source, &node)
+        {
+            imports.push(imp);
         }
         if !cursor.goto_next_sibling() {
             break;
@@ -84,18 +82,18 @@ fn parse_rs_use_declaration(source: &str, node: &Node) -> Option<ImportStatement
             match child.kind() {
                 "visibility_modifier" => {
                     has_pub = true;
-                }
+                },
                 "scoped_identifier" | "identifier" | "use_as_clause" => {
                     // Full path like `std::collections::HashMap` or just `serde`
                     use_path = source[child.byte_range()].to_string();
-                }
+                },
                 "scoped_use_list" => {
                     // e.g. `serde::{Deserialize, Serialize}`
                     use_path = source[child.byte_range()].to_string();
                     // Also extract the individual names from the use_list
                     extract_rs_use_list_names(source, &child, &mut names);
-                }
-                _ => {}
+                },
+                _ => {},
             }
             if !c.goto_next_sibling() {
                 break;

@@ -9,7 +9,7 @@
 /// that works well for structured text with code-like content.
 pub fn estimate_tokens(text: &str) -> usize {
     // ~4 chars per token, rounded up
-    (text.len() + 3) / 4
+    text.len().div_ceil(4)
 }
 
 #[cfg(test)]

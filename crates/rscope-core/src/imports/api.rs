@@ -2,7 +2,7 @@
 
 use tree_sitter::{Parser, Tree};
 
-use crate::parser::{grammar_for, LangId};
+use crate::parser::{LangId, grammar_for};
 
 use super::python::{classify_group_py, generate_py_import_line, parse_py_imports};
 use super::rust::{classify_group_rs, generate_rs_import_line, parse_rs_imports};
@@ -61,10 +61,10 @@ pub fn is_duplicate(
         }
 
         // Check default import match
-        if let Some(def) = default_import {
-            if imp.default_import.as_deref() == Some(def) {
-                return true;
-            }
+        if let Some(def) = default_import
+            && imp.default_import.as_deref() == Some(def)
+        {
+            return true;
         }
 
         // Check named imports — if ALL requested names already exist
@@ -95,7 +95,7 @@ pub fn find_insertion_point(
 ) -> (usize, bool, bool) {
     if block.imports.is_empty() {
         // No imports at all — insert at start of file
-        return (0, false, source.is_empty().then_some(false).unwrap_or(true));
+        return (0, false, !source.is_empty());
     }
 
     let target_kind = if type_only {
@@ -111,7 +111,7 @@ pub fn find_insertion_point(
     if group_imports.is_empty() {
         // No imports in this group yet — find nearest neighbor group
         // Try preceding groups (lower ordinal) first
-        let preceding_last = block.imports.iter().filter(|i| i.group < group).last();
+        let preceding_last = block.imports.iter().rfind(|i| i.group < group);
 
         if let Some(last) = preceding_last {
             let end = last.byte_range.end;
@@ -140,7 +140,7 @@ pub fn find_insertion_point(
             std::cmp::Ordering::Less => {
                 // Insert before this import
                 return (imp.byte_range.start, false, false);
-            }
+            },
             std::cmp::Ordering::Equal => {
                 // Same module — type imports go after value imports
                 if target_kind == ImportKind::Type && imp.kind == ImportKind::Value {
@@ -151,7 +151,7 @@ pub fn find_insertion_point(
                 }
                 // Insert before (or it's a duplicate, caller should have checked)
                 return (imp.byte_range.start, false, false);
-            }
+            },
             std::cmp::Ordering::Greater => continue,
         }
     }
@@ -182,7 +182,7 @@ pub fn generate_import_line(
     match lang {
         LangId::TypeScript | LangId::Tsx | LangId::JavaScript => {
             generate_ts_import_line(module_path, names, default_import, type_only)
-        }
+        },
         LangId::Python => generate_py_import_line(module_path, names, default_import),
         LangId::Rust => generate_rs_import_line(module_path, names, type_only),
     }
@@ -192,11 +192,7 @@ pub fn generate_import_line(
 pub fn is_supported(lang: LangId) -> bool {
     matches!(
         lang,
-        LangId::TypeScript
-            | LangId::Tsx
-            | LangId::JavaScript
-            | LangId::Python
-            | LangId::Rust
+        LangId::TypeScript | LangId::Tsx | LangId::JavaScript | LangId::Python | LangId::Rust
     )
 }
 
@@ -228,11 +224,12 @@ pub fn parse_file_imports(
             message: format!("grammar init failed for {:?}: {}", lang, e),
         })?;
 
-    let tree = parser
-        .parse(&source, None)
-        .ok_or_else(|| crate::error::RscopeError::ParseError {
-            message: format!("tree-sitter parse returned None for {}", path.display()),
-        })?;
+    let tree =
+        parser
+            .parse(&source, None)
+            .ok_or_else(|| crate::error::RscopeError::ParseError {
+                message: format!("tree-sitter parse returned None for {}", path.display()),
+            })?;
 
     let block = parse_imports(&source, &tree, lang);
     Ok((source, tree, block))

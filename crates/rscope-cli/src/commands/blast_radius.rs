@@ -4,7 +4,9 @@ use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
 
-use rscope_format::convert::{callers_to_display, core_to_display, count_files_in_tree, filter_noise};
+use rscope_format::convert::{
+    callers_to_display, core_to_display, count_files_in_tree, filter_noise,
+};
 use rscope_format::formatter::FormatConfig;
 use rscope_format::types::{BlastRadiusResult, Direction};
 use rscope_format::{FormatKind, JsonFormatter, OutputFormatter, TextFormatter};
@@ -38,30 +40,29 @@ pub fn run(
                 eprintln!("error: symbol '{function}' not found in project");
                 eprintln!("  hint: use --file to specify the source file");
                 return;
-            }
+            },
         },
     };
 
     // Build callees (forward tree), filtering stdlib noise
     let callees = if direction_fmt != Direction::CallersOnly {
         match graph.forward_tree(&target_file, function, depth) {
-            Ok(tree) => filter_noise(
-                tree.children.into_iter().map(core_to_display).collect(),
-            ),
+            Ok(tree) => filter_noise(tree.children.into_iter().map(core_to_display).collect()),
             Err(e) => {
                 log::warn!("forward_tree failed: {e}");
                 vec![]
-            }
+            },
         }
     } else {
         vec![]
     };
 
     // Get the signature
-    let signature = graph
-        .build_file(&target_file)
-        .ok()
-        .and_then(|data| data.symbol_metadata.get(function).and_then(|m| m.signature.clone()));
+    let signature = graph.build_file(&target_file).ok().and_then(|data| {
+        data.symbol_metadata
+            .get(function)
+            .and_then(|m| m.signature.clone())
+    });
 
     // Build callers (reverse)
     let callers = if direction_fmt != Direction::CalleesOnly {
@@ -70,7 +71,7 @@ pub fn run(
             Err(e) => {
                 log::warn!("callers_of failed: {e}");
                 vec![]
-            }
+            },
         }
     } else {
         vec![]

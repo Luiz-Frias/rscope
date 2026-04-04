@@ -19,7 +19,7 @@ fn main() {
         Err(e) => {
             eprintln!("error: {e}");
             std::process::exit(1);
-        }
+        },
     };
 
     match &args.command {
@@ -38,7 +38,7 @@ fn main() {
                 args.format,
                 args.budget,
             );
-        }
+        },
         Command::Map { path, depth } => {
             commands::map::run(
                 &project_root,
@@ -47,7 +47,7 @@ fn main() {
                 args.format,
                 args.budget,
             );
-        }
+        },
         Command::Callers {
             function,
             file,
@@ -63,7 +63,7 @@ fn main() {
                 args.format,
                 args.budget,
             );
-        }
+        },
         Command::Calls {
             function,
             file,
@@ -77,6 +77,6 @@ fn main() {
                 args.format,
                 args.budget,
             );
-        }
+        },
     }
 }

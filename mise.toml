@@ -2,6 +2,8 @@
 # Unified version management + env vars
 
 [env]
+# Override parent mise (bench-lab-rs sets nightly). rscope uses stable.
+RUSTUP_TOOLCHAIN = "1.94.1"
 RUST_BACKTRACE = "1"
 CARGO_TERM_COLOR = "always"
 CARGO_INCREMENTAL = "0"

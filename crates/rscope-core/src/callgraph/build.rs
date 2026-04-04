@@ -8,7 +8,7 @@ use tree_sitter::{Parser, Tree};
 use crate::calls::extract_calls_full;
 use crate::error::RscopeError;
 use crate::imports;
-use crate::parser::{detect_language, grammar_for, LangId};
+use crate::parser::{LangId, detect_language, grammar_for};
 use crate::symbols::SymbolKind;
 
 use super::resolve::line_col_to_byte;
@@ -108,7 +108,6 @@ pub(super) fn build_file_data(path: &Path) -> Result<FileCallData, RscopeError> 
 
 /// Minimal symbol info needed for call graph construction.
 #[derive(Debug)]
-#[allow(dead_code)]
 pub(super) struct SymbolInfo {
     pub(super) name: String,
     pub(super) kind: SymbolKind,
@@ -131,7 +130,7 @@ pub(super) fn list_symbols_from_tree(
     // Use the parser module's symbol listing via a temporary FileParser
     let mut file_parser = crate::parser::FileParser::new();
     match file_parser.parse(path) {
-        Ok(_) => {}
+        Ok(_) => {},
         Err(_) => return vec![],
     }
 
@@ -166,7 +165,7 @@ pub(super) fn get_symbol_meta(path: &Path, symbol_name: &str) -> (u32, Option<St
                 }
             }
             (1, None)
-        }
+        },
         Err(_) => (1, None),
     }
 }

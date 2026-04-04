@@ -43,10 +43,10 @@ pub(crate) fn resolve_module_path(from_dir: &Path, module_path: &str) -> Option<
         }
     }
 
-    if base.is_dir() {
-        if let Some(index) = find_index_file(&base) {
-            return Some(index);
-        }
+    if base.is_dir()
+        && let Some(index) = find_index_file(&base)
+    {
+        return Some(index);
     }
 
     None
@@ -111,10 +111,10 @@ pub(super) fn resolve_aliased_import(
     for imp in &import_block.imports {
         // Parse the raw text to find "as <alias>" patterns
         // This handles: import { foo as bar, baz as qux } from './mod'
-        if let Some(original) = find_alias_original(&imp.raw_text, local_name) {
-            if let Some(resolved_path) = resolve_module_path(caller_dir, &imp.module_path) {
-                return Some((original, resolved_path));
-            }
+        if let Some(original) = find_alias_original(&imp.raw_text, local_name)
+            && let Some(resolved_path) = resolve_module_path(caller_dir, &imp.module_path)
+        {
+            return Some((original, resolved_path));
         }
     }
     None
@@ -165,7 +165,7 @@ pub fn walk_project_files(root: &Path) -> impl Iterator<Item = PathBuf> {
         .filter_entry(|entry| {
             let name = entry.file_name().to_string_lossy();
             // Always exclude these directories regardless of .gitignore
-            if entry.file_type().map_or(false, |ft| ft.is_dir()) {
+            if entry.file_type().is_some_and(|ft| ft.is_dir()) {
                 return !is_excluded_dir_name(name.as_ref());
             }
             true
@@ -174,7 +174,7 @@ pub fn walk_project_files(root: &Path) -> impl Iterator<Item = PathBuf> {
 
     walker
         .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().map_or(false, |ft| ft.is_file()))
+        .filter(|entry| entry.file_type().is_some_and(|ft| ft.is_file()))
         .filter(|entry| detect_language(entry.path()).is_some())
         .map(|entry| entry.into_path())
 }

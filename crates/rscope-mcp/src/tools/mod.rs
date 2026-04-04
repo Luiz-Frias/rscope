@@ -33,12 +33,11 @@ pub fn resolve_target_file(
                     path: f.to_string(),
                 });
             }
-            let canon = std::fs::canonicalize(p).map_err(|e| {
-                rscope_core::error::RscopeError::IoError {
+            let canon =
+                std::fs::canonicalize(p).map_err(|e| rscope_core::error::RscopeError::IoError {
                     path: f.to_string(),
                     message: e.to_string(),
-                }
-            })?;
+                })?;
             let root_canon = std::fs::canonicalize(graph.project_root())
                 .unwrap_or_else(|_| graph.project_root().to_path_buf());
             if !canon.starts_with(&root_canon) {
@@ -51,7 +50,7 @@ pub fn resolve_target_file(
                 });
             }
             Ok(canon)
-        }
+        },
         None => graph.find_symbol_file(function).ok_or_else(|| {
             rscope_core::error::RscopeError::SymbolNotFound {
                 name: function.to_string(),

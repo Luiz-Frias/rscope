@@ -179,15 +179,15 @@ pub fn is_entry_point(name: &str, kind: &SymbolKind, exported: bool, lang: LangI
             matches!(lower.as_str(), "describe" | "it" | "test")
                 || lower.starts_with("test")
                 || lower.starts_with("spec")
-        }
+        },
         LangId::Python => {
             // starts with test_ or matches setUp/tearDown
             lower.starts_with("test_") || matches!(name, "setUp" | "tearDown")
-        }
+        },
         LangId::Rust => {
             // starts with test_
             lower.starts_with("test_")
-        }
+        },
     }
 }
 
@@ -365,13 +365,13 @@ pub fn extract_parameters(signature: &str, lang: LangId) -> Vec<String> {
                 {
                     continue;
                 }
-            }
+            },
             LangId::Python => {
                 if trimmed == "self" || trimmed.starts_with("self:") {
                     continue;
                 }
-            }
-            _ => {}
+            },
+            _ => {},
         }
 
         // Extract just the parameter name
@@ -395,18 +395,18 @@ fn split_params(s: &str) -> Vec<String> {
             '<' | '[' | '{' | '(' => {
                 depth += 1;
                 current.push(ch);
-            }
+            },
             '>' | ']' | '}' | ')' => {
                 depth -= 1;
                 current.push(ch);
-            }
+            },
             ',' if depth == 0 => {
                 parts.push(current.clone());
                 current.clear();
-            }
+            },
             _ => {
                 current.push(ch);
-            }
+            },
         }
     }
     if !current.is_empty() {
@@ -426,12 +426,16 @@ fn extract_param_name(param: &str, lang: LangId) -> String {
     let trimmed = param.trim();
 
     // Handle rest/spread params
-    let working = if trimmed.starts_with("...") {
-        &trimmed[3..]
-    } else if trimmed.starts_with("**") {
-        &trimmed[2..]
-    } else if trimmed.starts_with('*') && lang == LangId::Python {
-        &trimmed[1..]
+    let working = if let Some(rest) = trimmed.strip_prefix("...") {
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix("**") {
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix('*') {
+        if lang == LangId::Python {
+            rest
+        } else {
+            trimmed
+        }
     } else {
         trimmed
     };
@@ -445,11 +449,7 @@ fn extract_param_name(param: &str, lang: LangId) -> String {
 
     // Strip type annotation (`: Type`) and default values (`= default`)
     // Take only the name part — everything before `:`, `=`, or `?`
-    let name = working
-        .split(|c: char| c == ':' || c == '=')
-        .next()
-        .unwrap_or("")
-        .trim();
+    let name = working.split([':', '=']).next().unwrap_or("").trim();
 
     // Strip trailing `?` (optional params in TS)
     let name = name.trim_end_matches('?');

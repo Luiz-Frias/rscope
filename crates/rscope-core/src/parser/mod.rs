@@ -12,13 +12,13 @@
 
 mod queries;
 
-pub mod lang;
-pub(crate) mod helpers;
 pub mod cache;
+pub(crate) mod helpers;
+pub mod lang;
 
-mod extract_ts;
 mod extract_py;
 mod extract_rs;
+mod extract_ts;
 
 pub mod provider;
 
@@ -27,6 +27,6 @@ mod tests;
 
 // --- Public re-exports (preserves the original `crate::parser::*` API) ---
 
-pub use lang::{LangId, detect_language, grammar_for};
 pub use cache::FileParser;
+pub use lang::{LangId, detect_language, grammar_for};
 pub use provider::TreeSitterProvider;

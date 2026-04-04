@@ -4,7 +4,9 @@ use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
 use rscope_core::error::RscopeError;
-use rscope_format::convert::{callers_to_display, core_to_display, count_files_in_tree, filter_noise};
+use rscope_format::convert::{
+    callers_to_display, core_to_display, count_files_in_tree, filter_noise,
+};
 use rscope_format::formatter::FormatConfig;
 use rscope_format::types::{BlastRadiusResult, Direction};
 use rscope_format::{FormatKind, OutputFormatter, TextFormatter};
@@ -23,16 +25,17 @@ pub fn execute(
             Err(e) => {
                 log::warn!("forward_tree: {e}");
                 vec![]
-            }
+            },
         }
     } else {
         vec![]
     };
 
-    let signature = graph
-        .build_file(target_file)
-        .ok()
-        .and_then(|data| data.symbol_metadata.get(function).and_then(|m| m.signature.clone()));
+    let signature = graph.build_file(target_file).ok().and_then(|data| {
+        data.symbol_metadata
+            .get(function)
+            .and_then(|m| m.signature.clone())
+    });
 
     let callers = if direction != Direction::CalleesOnly {
         match graph.callers_of(target_file, function, depth) {
@@ -40,7 +43,7 @@ pub fn execute(
             Err(e) => {
                 log::warn!("callers_of: {e}");
                 vec![]
-            }
+            },
         }
     } else {
         vec![]

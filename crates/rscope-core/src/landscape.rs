@@ -66,15 +66,15 @@ pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, R
         if let Ok(tree_and_source) = std::fs::read_to_string(&file_path) {
             let mut parser = tree_sitter::Parser::new();
             let grammar = crate::parser::lang::grammar_for(lang);
-            if parser.set_language(&grammar).is_ok() {
-                if let Some(tree) = parser.parse(&tree_and_source, None) {
-                    let block = imports::parse_imports(&tree_and_source, &tree, lang);
-                    let from_mod = module_name(root, &file_path);
-                    for imp in &block.imports {
-                        let to_mod = first_segment(&imp.module_path);
-                        if !from_mod.is_empty() && !to_mod.is_empty() && to_mod != from_mod {
-                            import_edges.push((from_mod.clone(), to_mod));
-                        }
+            if parser.set_language(&grammar).is_ok()
+                && let Some(tree) = parser.parse(&tree_and_source, None)
+            {
+                let block = imports::parse_imports(&tree_and_source, &tree, lang);
+                let from_mod = module_name(root, &file_path);
+                for imp in &block.imports {
+                    let to_mod = first_segment(&imp.module_path);
+                    if !from_mod.is_empty() && !to_mod.is_empty() && to_mod != from_mod {
+                        import_edges.push((from_mod.clone(), to_mod));
                     }
                 }
             }

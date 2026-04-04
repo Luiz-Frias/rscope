@@ -9,7 +9,7 @@ use tree_sitter::{Parser, Query, Tree};
 use super::extract_py::extract_py_symbols;
 use super::extract_rs::extract_rs_symbols;
 use super::extract_ts::{extract_js_symbols, extract_ts_symbols};
-use super::lang::{detect_language, grammar_for, LangId};
+use super::lang::{LangId, detect_language, grammar_for};
 use super::queries::query_for;
 use crate::error::RscopeError;
 use crate::symbols::Symbol;
@@ -22,6 +22,7 @@ struct CachedTree {
 
 /// Core parsing engine. Handles language detection, parse tree caching,
 /// and query pattern execution via tree-sitter.
+#[derive(Default)]
 pub struct FileParser {
     cache: HashMap<PathBuf, CachedTree>,
 }
@@ -29,9 +30,7 @@ pub struct FileParser {
 impl FileParser {
     /// Create a new `FileParser` with an empty parse cache.
     pub fn new() -> Self {
-        Self {
-            cache: HashMap::new(),
-        }
+        Self::default()
     }
 
     /// Parse a file, returning the tree and detected language. Uses cache if
@@ -109,10 +108,9 @@ impl FileParser {
 
     /// Extract symbols from a file using language-specific query patterns.
     pub fn extract_symbols(&mut self, path: &Path) -> Result<Vec<Symbol>, RscopeError> {
-        let source =
-            std::fs::read_to_string(path).map_err(|e| RscopeError::FileNotFound {
-                path: format!("{}: {}", path.display(), e),
-            })?;
+        let source = std::fs::read_to_string(path).map_err(|e| RscopeError::FileNotFound {
+            path: format!("{}: {}", path.display(), e),
+        })?;
 
         let (tree, lang) = self.parse(path)?;
         let root = tree.root_node();
