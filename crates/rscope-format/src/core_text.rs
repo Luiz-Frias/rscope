@@ -30,6 +30,15 @@ pub fn format_callers_text(
     out
 }
 
+/// A child node in the call tree for text rendering.
+pub struct CallTreeChild {
+    pub name: String,
+    pub file: String,
+    pub line: u32,
+    pub resolved: bool,
+    pub children: Vec<CallTreeChild>,
+}
+
 /// Format a forward CallTreeNode as AI-optimized text.
 pub fn format_call_tree_text(
     name: &str,
@@ -60,34 +69,42 @@ pub fn format_call_tree_text(
     out
 }
 
-/// A child node in the call tree for text rendering.
-pub struct CallTreeChild {
-    pub name: String,
-    pub file: String,
-    pub line: u32,
-    pub resolved: bool,
-    pub children: Vec<CallTreeChild>,
+fn render_call_child(out: &mut String, child: &CallTreeChild, prefix: &str, is_last: bool) {
+    // Stack item: (child, prefix, is_last)
+    let mut stack: Vec<(&CallTreeChild, String, bool)> = vec![(child, prefix.to_string(), is_last)];
+
+    while let Some((node, prefix, is_last)) = stack.pop() {
+        let connector = if is_last { "\u{2514}\u{2500}" } else { "\u{251c}\u{2500}" };
+        let resolve_marker = if node.resolved { "" } else { " [unresolved]" };
+
+        out.push_str(&format!(
+            "{prefix}{connector} {} [{}:{}]{resolve_marker}\n",
+            node.name, node.file, node.line
+        ));
+
+        if !node.children.is_empty() {
+            let child_prefix = if is_last {
+                format!("{prefix}   ")
+            } else {
+                format!("{prefix}\u{2502}  ")
+            };
+
+            // Push children in reverse order so they are popped in correct order
+            for (i, grandchild) in node.children.iter().enumerate().rev() {
+                let grandchild_is_last = i == node.children.len() - 1;
+                stack.push((grandchild, child_prefix.clone(), grandchild_is_last));
+            }
+        }
+    }
 }
 
-fn render_call_child(out: &mut String, child: &CallTreeChild, prefix: &str, is_last: bool) {
-    let connector = if is_last { "\u{2514}\u{2500}" } else { "\u{251c}\u{2500}" };
-    let resolve_marker = if child.resolved { "" } else { " [unresolved]" };
-
-    out.push_str(&format!(
-        "{prefix}{connector} {} [{}:{}]{resolve_marker}\n",
-        child.name, child.file, child.line
-    ));
-
-    let child_prefix = if is_last {
-        format!("{prefix}   ")
-    } else {
-        format!("{prefix}\u{2502}  ")
-    };
-
-    for (i, grandchild) in child.children.iter().enumerate() {
-        let grandchild_is_last = i == child.children.len() - 1;
-        render_call_child(out, grandchild, &child_prefix, grandchild_is_last);
-    }
+/// Caller info for impact text formatting.
+pub struct ImpactCallerInfo {
+    pub symbol: String,
+    pub file: String,
+    pub line: u32,
+    pub is_entry_point: bool,
+    pub call_expression: Option<String>,
 }
 
 /// Format an ImpactResult as AI-optimized text.
@@ -134,13 +151,13 @@ pub fn format_impact_text(
     out
 }
 
-/// Caller info for impact text formatting.
-pub struct ImpactCallerInfo {
-    pub symbol: String,
+/// Hop info for trace data text formatting.
+pub struct DataFlowHopInfo {
     pub file: String,
+    pub symbol: String,
+    pub variable: String,
     pub line: u32,
-    pub is_entry_point: bool,
-    pub call_expression: Option<String>,
+    pub kind: String,
 }
 
 /// Format a TraceDataResult as AI-optimized text.
@@ -173,13 +190,4 @@ pub fn format_trace_data_text(
     }
 
     out
-}
-
-/// Hop info for trace data text formatting.
-pub struct DataFlowHopInfo {
-    pub file: String,
-    pub symbol: String,
-    pub variable: String,
-    pub line: u32,
-    pub kind: String,
 }

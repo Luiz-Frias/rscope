@@ -76,6 +76,16 @@ impl RscopeService {
             tool_router: Self::tool_router(),
         }
     }
+
+    /// Helper to resolve target file and format error for early return.
+    fn resolve_file(
+        &self,
+        function: &str,
+        file: Option<&str>,
+    ) -> Result<std::path::PathBuf, String> {
+        tools::resolve_target_file(self.state.project_root(), function, file)
+            .map_err(|e| format!("rscope error [{}]: {e}", e.code()))
+    }
 }
 
 #[tool_router]
@@ -93,13 +103,9 @@ impl RscopeService {
         };
 
         // Phase 1: resolve file OUTSIDE the mutex (expensive I/O)
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
+        let target_file = match self.resolve_file(&params.function, params.file.as_deref()) {
             Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+            Err(e) => return e,
         };
 
         // Phase 2: graph operations INSIDE the mutex (fast, CPU-bound)
@@ -118,13 +124,9 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(1) as usize;
 
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
+        let target_file = match self.resolve_file(&params.function, params.file.as_deref()) {
             Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+            Err(e) => return e,
         };
 
         match self.state.with_graph(|graph| {
@@ -142,13 +144,9 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
+        let target_file = match self.resolve_file(&params.function, params.file.as_deref()) {
             Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+            Err(e) => return e,
         };
 
         match self.state.with_graph(|graph| {
@@ -182,13 +180,9 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
+        let target_file = match self.resolve_file(&params.function, params.file.as_deref()) {
             Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+            Err(e) => return e,
         };
 
         match self.state.with_graph(|graph| {
@@ -206,13 +200,9 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
-        let target_file = match tools::resolve_target_file(
-            self.state.project_root(),
-            &params.function,
-            params.file.as_deref(),
-        ) {
+        let target_file = match self.resolve_file(&params.function, params.file.as_deref()) {
             Ok(f) => f,
-            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+            Err(e) => return e,
         };
 
         match self.state.with_graph(|graph| {

@@ -32,7 +32,16 @@ pub fn resolve_target_file(
     file: Option<&str>,
 ) -> Result<PathBuf, rscope_core::error::RscopeError> {
     match file {
-        Some(f) => Ok(Path::new(f).to_path_buf()),
+        Some(f) => {
+            let p = Path::new(f).to_path_buf();
+            if p.exists() {
+                Ok(p)
+            } else {
+                Err(rscope_core::error::RscopeError::FileNotFound {
+                    path: f.to_string(),
+                })
+            }
+        }
         None => find_symbol_file(project_root, function).ok_or_else(|| {
             rscope_core::error::RscopeError::SymbolNotFound {
                 name: function.to_string(),
