@@ -32,10 +32,21 @@ pub struct LandscapeScan {
     pub cross_module_edges: Vec<(String, String, usize)>,
 }
 
-/// Build a landscape scan for a directory.
+/// Build a directory landscape by scanning source files for exported symbols and import relationships.
 ///
-/// Walks the directory tree, parses each source file for symbols,
-/// and aggregates counts by directory. Detects cross-module import edges.
+/// Traverses `root` up to `max_depth`, collects per-file exported symbols and public function counts, constructs a tree of `LandscapeNode` entries for directories and files, and aggregates cross-module import edges into `(from_module, to_module, count)` tuples.
+///
+/// # Returns
+///
+/// `Ok(LandscapeScan)` containing the scanned `root`, totals (`total_modules`, `total_functions`), `entries` (directory/file tree), and `cross_module_edges`; `Err(RscopeError)` if the operation fails.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::Path;
+/// let scan = build_landscape(Path::new("."), 2).unwrap();
+/// assert!(!scan.root.is_empty());
+/// ```
 pub fn build_landscape(
     root: &Path,
     max_depth: usize,
@@ -118,7 +129,21 @@ struct FileSymbolInfo {
     exported: bool,
 }
 
-/// Build the tree recursively from a directory.
+/// Builds a directory/file landscape for `dir` up to `max_depth`.
+///
+/// Traverses the directory and returns a vector of `LandscapeNode` entries representing subdirectories and source files. Directory nodes are omitted when empty or when their name is hidden or a known build directory (e.g., `.*/target`, `node_modules`). File nodes are included only when a language is detected; their `pub_functions` reflects exported functions/methods and displayed `symbols` are capped at 5.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::Path;
+/// use std::collections::HashMap;
+///
+/// // Build a single-level landscape for the current directory.
+/// let entries = build_tree(Path::new("."), Path::new("."), &HashMap::new(), 0, 1);
+/// // Entries will be a Vec<LandscapeNode>.
+/// assert!(entries.iter().all(|e| !e.path.is_empty()));
+/// ```
 fn build_tree(
     project_root: &Path,
     dir: &Path,
@@ -210,7 +235,18 @@ fn build_tree(
     entries
 }
 
-/// Extract a module name from a file path (relative to project root).
+/// Returns the top-level module directory name for `file` relative to `root`.
+///
+/// If `file` has no parent or is not located under `root`, returns an empty string.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::Path;
+/// let root = Path::new("/project");
+/// let file = Path::new("/project/crate/src/lib.rs");
+/// assert_eq!(module_name(root, file), "crate");
+/// ```
 fn module_name(root: &Path, file: &Path) -> String {
     file.parent()
         .and_then(|p| p.strip_prefix(root).ok())
@@ -219,7 +255,18 @@ fn module_name(root: &Path, file: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Get the first path segment of an import path.
+/// Extracts the first segment from an import path using common separators (`::`, `/`, `.`).
+///
+/// Returns the first non-empty segment encountered, or the original string if no separator is present.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(first_segment("crate::module::item"), "crate");
+/// assert_eq!(first_segment("foo/bar/baz"), "foo");
+/// assert_eq!(first_segment("org.example.pkg"), "org");
+/// assert_eq!(first_segment("single"), "single");
+/// ```
 fn first_segment(import_path: &str) -> String {
     import_path
         .split("::")
@@ -234,6 +281,42 @@ fn first_segment(import_path: &str) -> String {
         .to_string()
 }
 
+/// Count the total number of public functions contained in the given landscape entries and their descendants.
+///
+/// # Examples
+///
+/// ```
+/// use rscope_core::landscape::LandscapeNode;
+/// use rscope_core::landscape::count_functions;
+///
+/// let entries = vec![
+///     LandscapeNode {
+///         path: "file1.rs".into(),
+///         is_dir: false,
+///         pub_functions: 3,
+///         modules: 0,
+///         symbols: vec![],
+///         children: vec![],
+///     },
+///     LandscapeNode {
+///         path: "dir".into(),
+///         is_dir: true,
+///         pub_functions: 0,
+///         modules: 0,
+///         symbols: vec![],
+///         children: vec![LandscapeNode {
+///             path: "file2.rs".into(),
+///             is_dir: false,
+///             pub_functions: 2,
+///             modules: 0,
+///             symbols: vec![],
+///             children: vec![],
+///         }],
+///     },
+/// ];
+///
+/// assert_eq!(count_functions(&entries), 5);
+/// ```
 fn count_functions(entries: &[LandscapeNode]) -> usize {
     entries.iter().map(|e| {
         if e.is_dir {
@@ -244,6 +327,36 @@ fn count_functions(entries: &[LandscapeNode]) -> usize {
     }).sum()
 }
 
+/// Counts directory nodes in a landscape tree recursively, treating each directory as one module.
+///
+/// Returns the total number of modules (directory nodes) present in `entries`, including nested directories.
+///
+/// # Examples
+///
+/// ```
+/// # use rscope_core::landscape::LandscapeNode;
+/// # use rscope_core::landscape::count_modules;
+/// let tree = vec![
+///     LandscapeNode {
+///         path: "root".into(),
+///         is_dir: true,
+///         pub_functions: 0,
+///         modules: 0,
+///         symbols: vec![],
+///         children: vec![
+///             LandscapeNode {
+///                 path: "root/file.rs".into(),
+///                 is_dir: false,
+///                 pub_functions: 0,
+///                 modules: 0,
+///                 symbols: vec![],
+///                 children: vec![],
+///             }
+///         ],
+///     }
+/// ];
+/// assert_eq!(count_modules(&tree), 1);
+/// ```
 fn count_modules(entries: &[LandscapeNode]) -> usize {
     entries.iter().map(|e| {
         if e.is_dir {
