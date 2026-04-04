@@ -394,27 +394,34 @@ mod tests {
         .unwrap();
 
         let provider = TreeSitterProvider::new();
-        let config_canon = std::fs::canonicalize(&config).unwrap();
+        let config_canon = std::fs::canonicalize(&config).unwrap().display().to_string();
+
+        // Helper: canonicalize file paths from results for macOS /var vs /private/var comparison
+        let canon = |path: &str| -> String {
+            std::fs::canonicalize(path)
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|_| path.to_string())
+        };
 
         let direct = provider.resolve_symbol(&barrel1, "Config").unwrap();
         assert_eq!(direct.len(), 1);
         assert_eq!(direct[0].symbol.name, "Config");
-        assert_eq!(direct[0].file, config_canon.display().to_string());
+        assert_eq!(canon(&direct[0].file), config_canon);
 
         let renamed = provider.resolve_symbol(&barrel2, "RenamedConfig").unwrap();
         assert_eq!(renamed.len(), 1);
         assert_eq!(renamed[0].symbol.name, "Config");
-        assert_eq!(renamed[0].file, config_canon.display().to_string());
+        assert_eq!(canon(&renamed[0].file), config_canon);
 
         let wildcard_chain = provider.resolve_symbol(&index, "FinalConfig").unwrap();
         assert_eq!(wildcard_chain.len(), 1);
         assert_eq!(wildcard_chain[0].symbol.name, "Config");
-        assert_eq!(wildcard_chain[0].file, config_canon.display().to_string());
+        assert_eq!(canon(&wildcard_chain[0].file), config_canon);
 
         let wildcard_default = provider.resolve_symbol(&index, "NamedDefault").unwrap();
         assert_eq!(wildcard_default.len(), 1);
         assert_eq!(wildcard_default[0].symbol.name, "DefaultConfig");
-        assert_eq!(wildcard_default[0].file, config_canon.display().to_string());
+        assert_eq!(canon(&wildcard_default[0].file), config_canon);
 
         let local = provider.resolve_symbol(&index, "Config").unwrap();
         assert_eq!(local.len(), 1);

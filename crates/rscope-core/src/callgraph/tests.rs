@@ -475,8 +475,8 @@ export function funcB() {
 
         assert!(file_names.contains(&"main.ts".to_string()));
         assert!(
-            file_names.contains(&"readme.md".to_string()),
-            "Markdown is now a supported source language"
+            !file_names.contains(&"readme.md".to_string()),
+            "Markdown is not a supported language in rscope"
         );
         assert!(
             !file_names.contains(&"data.json".to_string()),
