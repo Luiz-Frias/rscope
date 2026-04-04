@@ -52,12 +52,14 @@ fn main() {
             function,
             file,
             depth,
+            tree,
         } => {
             commands::callers::run(
                 &project_root,
                 function,
                 file.as_deref(),
                 *depth,
+                *tree,
                 args.format,
                 args.budget,
             );
