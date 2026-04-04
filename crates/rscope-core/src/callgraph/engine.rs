@@ -344,26 +344,27 @@ impl CallGraph {
     ///
     /// Returns `None` if the symbol isn't found in any project file.
     pub fn find_symbol_file(&mut self, symbol: &str) -> Option<PathBuf> {
-        // First check files already in the cache (free — no I/O)
-        for (path, data) in &self.data {
-            if data.symbol_metadata.contains_key(symbol)
-                || data.calls_by_symbol.contains_key(symbol)
-            {
-                return Some(path.clone());
-            }
-        }
+        // Get project files list and sort for deterministic order
+        let mut files: Vec<PathBuf> = self.project_files().to_vec();
+        files.sort();
 
-        // Walk uncached project files, parsing each (cached by mtime for future calls)
-        let files: Vec<PathBuf> = self.project_files().to_vec();
+        // Check each project file in deterministic order
         for file in files {
-            if self.data.contains_key(&file) {
-                continue; // Already checked above
-            }
-            if let Ok(data) = self.build_file(&file) {
+            // First check if cached
+            if let Some(data) = self.data.get(&file) {
                 if data.symbol_metadata.contains_key(symbol)
                     || data.calls_by_symbol.contains_key(symbol)
                 {
                     return Some(file);
+                }
+            } else {
+                // Not cached — parse the file
+                if let Ok(data) = self.build_file(&file) {
+                    if data.symbol_metadata.contains_key(symbol)
+                        || data.calls_by_symbol.contains_key(symbol)
+                    {
+                        return Some(file);
+                    }
                 }
             }
         }
