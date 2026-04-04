@@ -2,9 +2,10 @@
 
 use std::path::Path;
 
+use rscope_core::landscape;
 use rscope_format::formatter::FormatConfig;
-use rscope_format::types::LandscapeResult;
-use rscope_format::{OutputFormatter, TextFormatter, JsonFormatter, FormatKind};
+use rscope_format::types::{LandscapeEntry, LandscapeResult};
+use rscope_format::{FormatKind, JsonFormatter, OutputFormatter, TextFormatter};
 
 use crate::cli::Format;
 
@@ -17,16 +18,22 @@ pub fn run(
     budget: Option<usize>,
 ) {
     let map_root = path.unwrap_or(project_root);
-    log::info!("map: root={}, depth={depth}", map_root.display());
 
-    // TODO: Wire up to rscope-core parser for symbol extraction
+    let scan = match landscape::build_landscape(map_root, depth) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return;
+        }
+    };
+
     let result = LandscapeResult {
-        root: map_root.display().to_string(),
+        root: scan.root,
         depth,
-        total_modules: 0,
-        total_functions: 0,
-        entries: vec![],
-        cross_module_edges: vec![],
+        total_modules: scan.total_modules,
+        total_functions: scan.total_functions,
+        entries: scan.entries.into_iter().map(core_to_format).collect(),
+        cross_module_edges: scan.cross_module_edges,
     };
 
     let config = FormatConfig {
@@ -43,4 +50,16 @@ pub fn run(
     };
 
     print!("{output}");
+}
+
+fn core_to_format(node: landscape::LandscapeNode) -> LandscapeEntry {
+    LandscapeEntry {
+        path: node.path,
+        is_dir: node.is_dir,
+        pub_functions: node.pub_functions,
+        modules: node.modules,
+        symbols: node.symbols,
+        hotspot_callers: None,
+        children: node.children.into_iter().map(core_to_format).collect(),
+    }
 }
