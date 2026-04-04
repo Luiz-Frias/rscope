@@ -102,9 +102,12 @@ impl GraphState {
                 entry.created_at = Some(Instant::now());
             }
 
-            entry.graph.take().ok_or_else(|| RscopeError::InvalidRequest {
-                message: "graph unexpectedly None after initialization".to_string(),
-            })?
+            entry
+                .graph
+                .take()
+                .ok_or_else(|| RscopeError::InvalidRequest {
+                    message: "graph unexpectedly None after initialization".to_string(),
+                })?
         };
         // Lock is now released
 
@@ -115,7 +118,7 @@ impl GraphState {
 
         tokio::task::spawn_blocking(move || {
             let mut graph = graph;
-            let result = f(&mut graph);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut graph)));
 
             // ALWAYS put the graph back — this is the cancellation safety guarantee.
             // blocking_lock() is safe here: we're on a threadpool thread, not the
@@ -124,7 +127,10 @@ impl GraphState {
             let mut entry = inner.blocking_lock();
             entry.graph = Some(graph);
 
-            result
+            match result {
+                Ok(result) => result,
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
         })
         .await
         .map_err(|e| RscopeError::InvalidRequest {

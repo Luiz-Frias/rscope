@@ -51,6 +51,20 @@ pub struct LandscapeEntry {
     pub children: Vec<LandscapeEntry>,
 }
 
+impl From<rscope_core::landscape::LandscapeNode> for LandscapeEntry {
+    fn from(node: rscope_core::landscape::LandscapeNode) -> Self {
+        Self {
+            path: node.path,
+            is_dir: node.is_dir,
+            pub_functions: node.pub_functions,
+            modules: node.modules,
+            symbols: node.symbols,
+            hotspot_callers: None,
+            children: node.children.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
 /// Complete module landscape result.
 #[derive(Debug, Clone, Serialize)]
 pub struct LandscapeResult {

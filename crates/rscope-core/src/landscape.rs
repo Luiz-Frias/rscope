@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::callgraph::walk_project_files;
+use crate::callgraph::{is_excluded_dir_name, walk_project_files};
 use crate::error::RscopeError;
 use crate::imports;
 use crate::parser::lang::detect_language;
@@ -34,23 +34,9 @@ pub struct LandscapeScan {
 
 /// Build a directory landscape by scanning source files for exported symbols and import relationships.
 ///
-/// Traverses `root` up to `max_depth`, collects per-file exported symbols and public function counts, constructs a tree of `LandscapeNode` entries for directories and files, and aggregates cross-module import edges into `(from_module, to_module, count)` tuples.
-///
-/// # Returns
-///
-/// `Ok(LandscapeScan)` containing the scanned `root`, totals (`total_modules`, `total_functions`), `entries` (directory/file tree), and `cross_module_edges`; `Err(RscopeError)` if the operation fails.
-///
-/// # Examples
-///
-/// ```
-/// use std::path::Path;
-/// let scan = build_landscape(Path::new("."), 2).unwrap();
-/// assert!(!scan.root.is_empty());
-/// ```
-pub fn build_landscape(
-    root: &Path,
-    max_depth: usize,
-) -> Result<LandscapeScan, RscopeError> {
+/// Walks the directory tree, parses each source file for symbols,
+/// and aggregates counts by directory. Detects cross-module import edges.
+pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, RscopeError> {
     let provider = TreeSitterProvider::new();
 
     // Collect per-file symbol info
@@ -86,7 +72,7 @@ pub fn build_landscape(
                     let from_mod = module_name(root, &file_path);
                     for imp in &block.imports {
                         let to_mod = first_segment(&imp.module_path);
-                        if !to_mod.is_empty() && to_mod != from_mod {
+                        if !from_mod.is_empty() && !to_mod.is_empty() && to_mod != from_mod {
                             import_edges.push((from_mod.clone(), to_mod));
                         }
                     }
@@ -133,17 +119,6 @@ struct FileSymbolInfo {
 ///
 /// Traverses the directory and returns a vector of `LandscapeNode` entries representing subdirectories and source files. Directory nodes are omitted when empty or when their name is hidden or a known build directory (e.g., `.*/target`, `node_modules`). File nodes are included only when a language is detected; their `pub_functions` reflects exported functions/methods and displayed `symbols` are capped at 5.
 ///
-/// # Examples
-///
-/// ```
-/// use std::path::Path;
-/// use std::collections::HashMap;
-///
-/// // Build a single-level landscape for the current directory.
-/// let entries = build_tree(Path::new("."), Path::new("."), &HashMap::new(), 0, 1);
-/// // Entries will be a Vec<LandscapeNode>.
-/// assert!(entries.iter().all(|e| !e.path.is_empty()));
-/// ```
 fn build_tree(
     project_root: &Path,
     dir: &Path,
@@ -173,18 +148,23 @@ fn build_tree(
         if path.is_dir() {
             let dir_name = path.file_name().unwrap_or_default().to_string_lossy();
             // Skip hidden/build dirs
-            if dir_name.starts_with('.') || dir_name == "target" || dir_name == "node_modules" {
+            if is_excluded_dir_name(dir_name.as_ref()) {
                 continue;
             }
 
-            let children = build_tree(project_root, &path, file_symbols, current_depth + 1, max_depth);
+            let children = build_tree(
+                project_root,
+                &path,
+                file_symbols,
+                current_depth + 1,
+                max_depth,
+            );
             if children.is_empty() {
                 continue; // Skip empty dirs
             }
 
             let pub_fns = count_functions(&children);
-            let mods = children.iter().filter(|c| c.is_dir).count()
-                + children.iter().filter(|c| !c.is_dir).count();
+            let mods = count_modules(&children);
 
             entries.push(LandscapeNode {
                 path: name,
@@ -199,8 +179,7 @@ fn build_tree(
             let pub_fns = syms
                 .iter()
                 .filter(|s| {
-                    s.exported
-                        && matches!(s.kind, SymbolKind::Function | SymbolKind::Method)
+                    s.exported && matches!(s.kind, SymbolKind::Function | SymbolKind::Method)
                 })
                 .count();
             let symbol_names: Vec<String> = syms
@@ -215,14 +194,8 @@ fn build_tree(
                 .map(|s| s.name.clone())
                 .collect();
 
-            let file_name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-
             entries.push(LandscapeNode {
-                path: file_name,
+                path: name,
                 is_dir: false,
                 pub_functions: pub_fns,
                 modules: 0,
@@ -239,14 +212,6 @@ fn build_tree(
 ///
 /// If `file` has no parent or is not located under `root`, returns an empty string.
 ///
-/// # Examples
-///
-/// ```
-/// use std::path::Path;
-/// let root = Path::new("/project");
-/// let file = Path::new("/project/crate/src/lib.rs");
-/// assert_eq!(module_name(root, file), "crate");
-/// ```
 fn module_name(root: &Path, file: &Path) -> String {
     file.parent()
         .and_then(|p| p.strip_prefix(root).ok())
@@ -259,14 +224,6 @@ fn module_name(root: &Path, file: &Path) -> String {
 ///
 /// Returns the first non-empty segment encountered, or the original string if no separator is present.
 ///
-/// # Examples
-///
-/// ```
-/// assert_eq!(first_segment("crate::module::item"), "crate");
-/// assert_eq!(first_segment("foo/bar/baz"), "foo");
-/// assert_eq!(first_segment("org.example.pkg"), "org");
-/// assert_eq!(first_segment("single"), "single");
-/// ```
 fn first_segment(import_path: &str) -> String {
     import_path
         .split("::")
@@ -283,86 +240,128 @@ fn first_segment(import_path: &str) -> String {
 
 /// Count the total number of public functions contained in the given landscape entries and their descendants.
 ///
-/// # Examples
-///
-/// ```
-/// use rscope_core::landscape::LandscapeNode;
-/// use rscope_core::landscape::count_functions;
-///
-/// let entries = vec![
-///     LandscapeNode {
-///         path: "file1.rs".into(),
-///         is_dir: false,
-///         pub_functions: 3,
-///         modules: 0,
-///         symbols: vec![],
-///         children: vec![],
-///     },
-///     LandscapeNode {
-///         path: "dir".into(),
-///         is_dir: true,
-///         pub_functions: 0,
-///         modules: 0,
-///         symbols: vec![],
-///         children: vec![LandscapeNode {
-///             path: "file2.rs".into(),
-///             is_dir: false,
-///             pub_functions: 2,
-///             modules: 0,
-///             symbols: vec![],
-///             children: vec![],
-///         }],
-///     },
-/// ];
-///
-/// assert_eq!(count_functions(&entries), 5);
-/// ```
 fn count_functions(entries: &[LandscapeNode]) -> usize {
-    entries.iter().map(|e| {
-        if e.is_dir {
-            count_functions(&e.children)
-        } else {
-            e.pub_functions
-        }
-    }).sum()
+    entries
+        .iter()
+        .map(|e| {
+            if e.is_dir {
+                count_functions(&e.children)
+            } else {
+                e.pub_functions
+            }
+        })
+        .sum()
 }
 
 /// Counts directory nodes in a landscape tree recursively, treating each directory as one module.
 ///
 /// Returns the total number of modules (directory nodes) present in `entries`, including nested directories.
 ///
-/// # Examples
-///
-/// ```
-/// # use rscope_core::landscape::LandscapeNode;
-/// # use rscope_core::landscape::count_modules;
-/// let tree = vec![
-///     LandscapeNode {
-///         path: "root".into(),
-///         is_dir: true,
-///         pub_functions: 0,
-///         modules: 0,
-///         symbols: vec![],
-///         children: vec![
-///             LandscapeNode {
-///                 path: "root/file.rs".into(),
-///                 is_dir: false,
-///                 pub_functions: 0,
-///                 modules: 0,
-///                 symbols: vec![],
-///                 children: vec![],
-///             }
-///         ],
-///     }
-/// ];
-/// assert_eq!(count_modules(&tree), 1);
-/// ```
 fn count_modules(entries: &[LandscapeNode]) -> usize {
-    entries.iter().map(|e| {
-        if e.is_dir {
-            1 + count_modules(&e.children)
-        } else {
-            0
+    entries
+        .iter()
+        .map(|e| {
+            if e.is_dir {
+                1 + count_modules(&e.children)
+            } else {
+                0
+            }
+        })
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::tempdir;
+
+    use super::{LandscapeNode, build_landscape};
+
+    fn find_entry<'a>(entries: &'a [LandscapeNode], path: &str) -> Option<&'a LandscapeNode> {
+        entries.iter().find_map(|entry| {
+            if entry.path == path {
+                Some(entry)
+            } else {
+                find_entry(&entry.children, path)
+            }
+        })
+    }
+
+    fn collect_paths(entries: &[LandscapeNode], out: &mut Vec<String>) {
+        for entry in entries {
+            out.push(entry.path.clone());
+            collect_paths(&entry.children, out);
         }
-    }).sum()
+    }
+
+    #[test]
+    fn directory_module_counts_only_nested_directories() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src/nested/deeper")).unwrap();
+        fs::write(dir.path().join("src/lib.rs"), "pub fn top() {}\n").unwrap();
+        fs::write(dir.path().join("src/utils.rs"), "pub fn util() {}\n").unwrap();
+        fs::write(dir.path().join("src/nested/mod.rs"), "pub fn nested() {}\n").unwrap();
+        fs::write(
+            dir.path().join("src/nested/deeper/mod.rs"),
+            "pub fn deeper() {}\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+        let src = find_entry(&scan.entries, "src").unwrap();
+
+        assert_eq!(src.modules, 2);
+        assert_eq!(scan.total_modules, 3);
+    }
+
+    #[test]
+    fn tree_builder_skips_excluded_directories() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("app")).unwrap();
+        fs::create_dir_all(dir.path().join("venv/lib/site-packages")).unwrap();
+        fs::write(
+            dir.path().join("app/main.py"),
+            "def main():\n    return 1\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("venv/lib/site-packages/pkg.py"),
+            "def vendored():\n    return 1\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+        let mut paths = Vec::new();
+        collect_paths(&scan.entries, &mut paths);
+
+        assert!(paths.iter().all(|path| !path.contains("venv")));
+    }
+
+    #[test]
+    fn root_level_sources_do_not_create_empty_module_edges() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("app")).unwrap();
+        fs::create_dir_all(dir.path().join("pkg")).unwrap();
+        fs::write(dir.path().join("main.py"), "import pkg.util\n").unwrap();
+        fs::write(dir.path().join("app/main.py"), "import pkg.util\n").unwrap();
+        fs::write(
+            dir.path().join("pkg/util.py"),
+            "def util():\n    return 1\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        assert!(
+            scan.cross_module_edges
+                .iter()
+                .all(|(from, _, _)| !from.is_empty())
+        );
+        assert!(
+            scan.cross_module_edges
+                .iter()
+                .any(|(from, to, count)| from == "app" && to == "pkg" && *count == 1)
+        );
+    }
 }

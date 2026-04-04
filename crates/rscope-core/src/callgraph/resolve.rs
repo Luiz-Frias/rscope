@@ -143,6 +143,14 @@ pub(crate) fn find_alias_original(raw_import: &str, local_name: &str) -> Option<
 // Worktree file discovery
 // ---------------------------------------------------------------------------
 
+pub(crate) fn is_excluded_dir_name(name: &str) -> bool {
+    name.starts_with('.')
+        || matches!(
+            name,
+            "node_modules" | "target" | "venv" | "__pycache__" | "dist" | "build"
+        )
+}
+
 /// Walk project files respecting .gitignore, excluding common non-source dirs.
 ///
 /// Returns an iterator of file paths for supported source file types.
@@ -158,11 +166,7 @@ pub fn walk_project_files(root: &Path) -> impl Iterator<Item = PathBuf> {
             let name = entry.file_name().to_string_lossy();
             // Always exclude these directories regardless of .gitignore
             if entry.file_type().map_or(false, |ft| ft.is_dir()) {
-                return !matches!(
-                    name.as_ref(),
-                    "node_modules" | "target" | "venv" | ".venv" | ".git" | "__pycache__"
-                        | ".tox" | "dist" | "build"
-                );
+                return !is_excluded_dir_name(name.as_ref());
             }
             true
         })

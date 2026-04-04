@@ -45,6 +45,11 @@ pub struct CallGraph {
 impl CallGraph {
     /// Create a new call graph for a project.
     pub fn new(project_root: PathBuf) -> Self {
+        // Canonicalize the project root so all paths are consistent.
+        // Falls back to the raw path if canonicalization fails (e.g., the
+        // directory was deleted between construction and use).
+        let project_root =
+            std::fs::canonicalize(&project_root).unwrap_or(project_root);
         Self {
             data: HashMap::new(),
             project_root,
@@ -346,9 +351,7 @@ impl CallGraph {
     pub fn find_symbol_file(&mut self, symbol: &str) -> Option<PathBuf> {
         // First check files already in the cache (free — no I/O)
         for (path, data) in &self.data {
-            if data.symbol_metadata.contains_key(symbol)
-                || data.calls_by_symbol.contains_key(symbol)
-            {
+            if data.symbol_metadata.contains_key(symbol) {
                 return Some(path.clone());
             }
         }
@@ -360,9 +363,7 @@ impl CallGraph {
                 continue; // Already checked above
             }
             if let Ok(data) = self.build_file(&file) {
-                if data.symbol_metadata.contains_key(symbol)
-                    || data.calls_by_symbol.contains_key(symbol)
-                {
+                if data.symbol_metadata.contains_key(symbol) {
                     return Some(file);
                 }
             }

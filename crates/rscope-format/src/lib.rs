@@ -9,6 +9,7 @@ pub mod core_text;
 pub mod formatter;
 pub mod json;
 pub mod text;
+mod tree_render;
 pub mod types;
 
 // Convenience re-exports

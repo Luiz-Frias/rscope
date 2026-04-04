@@ -47,6 +47,7 @@ pub fn execute(
     };
 
     let mut files_set = std::collections::HashSet::new();
+    files_set.insert(target_file.display().to_string());
     count_files_in_tree(&callees, &mut files_set);
     count_files_in_tree(&callers, &mut files_set);
 

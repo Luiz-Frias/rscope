@@ -25,6 +25,7 @@ pub fn execute(
             variable: h.variable.clone(),
             line: h.line,
             kind: h.flow_type.clone(),
+            approximate: h.approximate,
         })
         .collect();
 

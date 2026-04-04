@@ -4,6 +4,8 @@
 //! ImpactResult, etc.) into structured text for LLM consumption.
 //! Complements the existing TextFormatter which works on format-layer types.
 
+use crate::tree_render::{TreeRenderNode, render_tree_node};
+
 /// Format a CallersResult (from `callers_of`) as AI-optimized text.
 pub fn format_callers_text(
     symbol: &str,
@@ -52,8 +54,9 @@ pub fn format_call_tree_text(
         out.push_str("\n## CALLEES \u{2192}\n  (none)\n");
     } else {
         out.push_str("\n## CALLEES \u{2192}\n");
-        for child in children {
-            render_call_child(&mut out, child, "  ", true);
+        for (i, child) in children.iter().enumerate() {
+            let is_last = i == children.len() - 1;
+            render_tree_node(&mut out, child, "  ", is_last);
         }
     }
 
@@ -69,24 +72,25 @@ pub struct CallTreeChild {
     pub children: Vec<CallTreeChild>,
 }
 
-fn render_call_child(out: &mut String, child: &CallTreeChild, prefix: &str, is_last: bool) {
-    let connector = if is_last { "\u{2514}\u{2500}" } else { "\u{251c}\u{2500}" };
-    let resolve_marker = if child.resolved { "" } else { " [unresolved]" };
+impl TreeRenderNode for CallTreeChild {
+    fn name(&self) -> &str {
+        &self.name
+    }
 
-    out.push_str(&format!(
-        "{prefix}{connector} {} [{}:{}]{resolve_marker}\n",
-        child.name, child.file, child.line
-    ));
+    fn file(&self) -> &str {
+        &self.file
+    }
 
-    let child_prefix = if is_last {
-        format!("{prefix}   ")
-    } else {
-        format!("{prefix}\u{2502}  ")
-    };
+    fn line(&self) -> u32 {
+        self.line
+    }
 
-    for (i, grandchild) in child.children.iter().enumerate() {
-        let grandchild_is_last = i == child.children.len() - 1;
-        render_call_child(out, grandchild, &child_prefix, grandchild_is_last);
+    fn resolved(&self) -> bool {
+        self.resolved
+    }
+
+    fn children(&self) -> &[Self] {
+        &self.children
     }
 }
 
@@ -165,8 +169,9 @@ pub fn format_trace_data_text(
         out.push_str("\n## DATA FLOW\n");
         for (i, hop) in hops.iter().enumerate() {
             let arrow = if i == 0 { "\u{25b6}" } else { "\u{2192}" };
+            let approx = if hop.approximate { " [approximate]" } else { "" };
             out.push_str(&format!(
-                "  {arrow} {} = {} [{}:{}] ({})\n",
+                "  {arrow} {} = {} [{}:{}] ({}){approx}\n",
                 hop.variable, hop.kind, hop.file, hop.line, hop.symbol
             ));
         }
@@ -182,4 +187,5 @@ pub struct DataFlowHopInfo {
     pub variable: String,
     pub line: u32,
     pub kind: String,
+    pub approximate: bool,
 }
