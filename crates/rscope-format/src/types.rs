@@ -36,6 +36,8 @@ pub struct BlastRadiusResult {
     pub callees: Vec<DisplayNode>,
     pub touched_types: Vec<String>,
     pub files_touched: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// A single entry in the module landscape.

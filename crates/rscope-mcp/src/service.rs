@@ -90,56 +90,48 @@ impl RscopeService {
             Some("callers") => Direction::CallersOnly,
             Some("callees") => Direction::CalleesOnly,
             Some("both") | None => Direction::Both,
-            Some(other) => {
-                return format!("rscope error: invalid direction '{other}', expected 'both', 'callers', or 'callees'");
+            Some(invalid) => {
+                return format!(
+                    "rscope error [invalid_request]: Invalid direction '{}'. Must be 'callers', 'callees', or 'both'",
+                    invalid
+                );
             }
         };
 
-        // Clone into owned values for the 'static + Send closure
-        let function = params.function.clone();
-        let file = params.file.clone();
-
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::blast_radius::execute(graph, &function, &target, depth, dir)
+        match self.state.with_graph(|graph| {
+            tools::blast_radius::execute(graph, &params.function, params.file.as_deref(), depth, dir)
         }).await {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
 
-    #[tool(description = "Find all callers of a function (reverse lookup). Returns AI-optimized text with callers grouped by file.")]
+    #[tool(description = "Find all callers of a function (reverse lookup). Returns JSON with callers grouped by file.")]
     async fn callers(
         &self,
         Parameters(params): Parameters<SymbolQueryParams>,
     ) -> String {
         let depth = params.depth.unwrap_or(1) as usize;
-        let function = params.function.clone();
-        let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::callers::execute(graph, &function, &target, depth)
+        match self.state.with_graph(|graph| {
+            tools::callers::execute(graph, &params.function, params.file.as_deref(), depth)
         }).await {
-            Ok(text) => text,
+            Ok(json) => json,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
 
-    #[tool(description = "Forward call tree: what does this function call? Returns AI-optimized text with recursive call hierarchy.")]
+    #[tool(description = "Forward call tree: what does this function call? Returns JSON with recursive call hierarchy.")]
     async fn calls(
         &self,
         Parameters(params): Parameters<SymbolQueryParams>,
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
-        let function = params.function.clone();
-        let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::calls::execute(graph, &function, &target, depth)
+        match self.state.with_graph(|graph| {
+            tools::calls::execute(graph, &params.function, params.file.as_deref(), depth)
         }).await {
-            Ok(text) => text,
+            Ok(json) => json,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
@@ -149,12 +141,17 @@ impl RscopeService {
         &self,
         Parameters(params): Parameters<MapParams>,
     ) -> String {
-        let root = match params.path.as_deref() {
-            Some(p) => p,
-            None => match self.state.project_root().to_str() {
+        let root = if let Some(path) = params.path.as_deref() {
+            path
+        } else {
+            match self.state.project_root().to_str() {
                 Some(s) => s,
-                None => return "rscope error: project root path is not valid UTF-8".to_string(),
-            },
+                None => {
+                    return format!(
+                        "rscope error [invalid_request]: Project root path is not valid UTF-8"
+                    );
+                }
+            }
         };
         let depth = params.depth.unwrap_or(3) as usize;
 
@@ -170,14 +167,11 @@ impl RscopeService {
         Parameters(params): Parameters<SymbolQueryParams>,
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
-        let function = params.function.clone();
-        let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::impact::execute(graph, &function, &target, depth)
+        match self.state.with_graph(|graph| {
+            tools::impact::execute(graph, &params.function, params.file.as_deref(), depth)
         }).await {
-            Ok(text) => text,
+            Ok(json) => json,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
@@ -188,15 +182,17 @@ impl RscopeService {
         Parameters(params): Parameters<TraceDataParams>,
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
-        let function = params.function.clone();
-        let expression = params.expression.clone();
-        let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::trace_data::execute(graph, &function, &expression, &target, depth)
+        match self.state.with_graph(|graph| {
+            tools::trace_data::execute(
+                graph,
+                &params.function,
+                &params.expression,
+                params.file.as_deref(),
+                depth,
+            )
         }).await {
-            Ok(text) => text,
+            Ok(json) => json,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }

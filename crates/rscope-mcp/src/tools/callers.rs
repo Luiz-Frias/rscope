@@ -1,36 +1,22 @@
 //! callers tool — reverse lookup: who calls this function?
 
-use std::path::Path;
-
 use rscope_core::callgraph::CallGraph;
 use rscope_core::error::RscopeError;
-use rscope_format::core_text;
 
-/// Execute callers analysis on a pre-resolved target file.
+use super::resolve_target_file;
+
+/// Execute callers analysis and return JSON.
 pub fn execute(
     graph: &mut CallGraph,
     function: &str,
-    target_file: &Path,
+    file: Option<&str>,
     depth: usize,
 ) -> Result<String, RscopeError> {
-    let result = graph.callers_of(target_file, function, depth)?;
+    let project_root = graph.project_root().to_path_buf();
+    let target_file = resolve_target_file(&project_root, function, file)?;
 
-    let callers: Vec<(String, String, u32)> = result
-        .callers
-        .iter()
-        .flat_map(|group| {
-            group
-                .callers
-                .iter()
-                .map(|entry| (entry.symbol.clone(), group.file.clone(), entry.line))
-        })
-        .collect();
-
-    Ok(core_text::format_callers_text(
-        &result.symbol,
-        &result.file,
-        &callers,
-        result.total_callers,
-        result.scanned_files,
-    ))
+    let result = graph.callers_of(&target_file, function, depth)?;
+    serde_json::to_string_pretty(&result).map_err(|e| RscopeError::ParseError {
+        message: format!("JSON serialization failed: {e}"),
+    })
 }

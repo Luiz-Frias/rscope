@@ -1,38 +1,23 @@
 //! trace_data tool — data flow tracking through assignments and function calls.
 
-use std::path::Path;
-
 use rscope_core::callgraph::CallGraph;
 use rscope_core::error::RscopeError;
-use rscope_format::core_text::{self, DataFlowHopInfo};
 
-/// Execute data flow tracing on a pre-resolved target file.
+use super::resolve_target_file;
+
+/// Execute data flow tracing and return JSON.
 pub fn execute(
     graph: &mut CallGraph,
     function: &str,
     expression: &str,
-    target_file: &Path,
+    file: Option<&str>,
     depth: usize,
 ) -> Result<String, RscopeError> {
-    let result = graph.trace_data(target_file, function, expression, depth)?;
+    let project_root = graph.project_root().to_path_buf();
+    let target_file = resolve_target_file(&project_root, function, file)?;
 
-    let hops: Vec<DataFlowHopInfo> = result
-        .hops
-        .iter()
-        .map(|h| DataFlowHopInfo {
-            file: h.file.clone(),
-            symbol: h.symbol.clone(),
-            variable: h.variable.clone(),
-            line: h.line,
-            kind: h.flow_type.clone(),
-        })
-        .collect();
-
-    Ok(core_text::format_trace_data_text(
-        &result.expression,
-        &result.origin_file,
-        &result.origin_symbol,
-        &hops,
-        result.depth_limited,
-    ))
+    let result = graph.trace_data(&target_file, function, expression, depth)?;
+    serde_json::to_string_pretty(&result).map_err(|e| RscopeError::ParseError {
+        message: format!("JSON serialization failed: {e}"),
+    })
 }
