@@ -80,6 +80,9 @@ pub fn run(
     let mut files_set = std::collections::HashSet::new();
     count_files_in_tree(&callees, &mut files_set);
     count_files_in_tree(&callers, &mut files_set);
+    if let Some(fp) = file {
+        files_set.insert(fp.display().to_string());
+    }
 
     let result = BlastRadiusResult {
         function_name: function.to_string(),
