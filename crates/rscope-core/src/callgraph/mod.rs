@@ -23,6 +23,7 @@ pub use types::{
 };
 pub use types::{extract_parameters, is_entry_point};
 
+pub(crate) use resolve::is_excluded_dir_name;
 pub use resolve::walk_project_files;
 
 // Expose internals for tests only

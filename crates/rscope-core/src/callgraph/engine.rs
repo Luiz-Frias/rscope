@@ -45,6 +45,11 @@ pub struct CallGraph {
 impl CallGraph {
     /// Create a new call graph for a project.
     pub fn new(project_root: PathBuf) -> Self {
+        // Canonicalize the project root so all paths are consistent.
+        // Falls back to the raw path if canonicalization fails (e.g., the
+        // directory was deleted between construction and use).
+        let project_root =
+            std::fs::canonicalize(&project_root).unwrap_or(project_root);
         Self {
             data: HashMap::new(),
             project_root,
@@ -334,6 +339,37 @@ impl CallGraph {
                 Some(super::resolve::walk_project_files(&project_root).collect());
         }
         self.project_files.as_deref().unwrap_or(&[])
+    }
+
+    /// Find which project file contains a given symbol.
+    ///
+    /// Uses the CallGraph's internal file cache — files already parsed by
+    /// previous operations are checked via cached `symbol_metadata`, avoiding
+    /// redundant I/O. Files not yet parsed are loaded lazily via `build_file`.
+    ///
+    /// Returns `None` if the symbol isn't found in any project file.
+    pub fn find_symbol_file(&mut self, symbol: &str) -> Option<PathBuf> {
+        // First check files already in the cache (free — no I/O)
+        for (path, data) in &self.data {
+            if data.symbol_metadata.contains_key(symbol) {
+                return Some(path.clone());
+            }
+        }
+
+        // Walk uncached project files, parsing each (cached by mtime for future calls)
+        let files: Vec<PathBuf> = self.project_files().to_vec();
+        for file in files {
+            if self.data.contains_key(&file) {
+                continue; // Already checked above
+            }
+            if let Ok(data) = self.build_file(&file) {
+                if data.symbol_metadata.contains_key(symbol) {
+                    return Some(file);
+                }
+            }
+        }
+
+        None
     }
 
     /// Build the reverse index by scanning all project files.

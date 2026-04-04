@@ -5,10 +5,33 @@
 
 use crate::budget::estimate_tokens;
 use crate::formatter::{FormatConfig, OutputFormatter};
+use crate::tree_render::{TreeRenderNode, render_tree_node};
 use crate::types::{BlastRadiusResult, Direction, DisplayNode, LandscapeEntry, LandscapeResult};
 
 /// The default AI-optimized text formatter.
 pub struct TextFormatter;
+
+impl TreeRenderNode for DisplayNode {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn file(&self) -> &str {
+        &self.file
+    }
+
+    fn line(&self) -> u32 {
+        self.line
+    }
+
+    fn resolved(&self) -> bool {
+        self.resolved
+    }
+
+    fn children(&self) -> &[Self] {
+        &self.children
+    }
+}
 
 impl OutputFormatter for TextFormatter {
     fn format_blast_radius(&self, result: &BlastRadiusResult, config: &FormatConfig) -> String {
@@ -93,28 +116,6 @@ impl OutputFormatter for TextFormatter {
         }
 
         out
-    }
-}
-
-/// Render a single display node as an indented tree line.
-fn render_tree_node(out: &mut String, node: &DisplayNode, prefix: &str, is_last: bool) {
-    let connector = if is_last { "\u{2514}\u{2500}" } else { "\u{251c}\u{2500}" };
-    let resolve_marker = if node.resolved { "" } else { " [unresolved]" };
-
-    out.push_str(&format!(
-        "{prefix}{connector} {} [{}:{}]{resolve_marker}\n",
-        node.name, node.file, node.line
-    ));
-
-    let child_prefix = if is_last {
-        format!("{prefix}   ")
-    } else {
-        format!("{prefix}\u{2502}  ")
-    };
-
-    for (i, child) in node.children.iter().enumerate() {
-        let child_is_last = i == node.children.len() - 1;
-        render_tree_node(out, child, &child_prefix, child_is_last);
     }
 }
 

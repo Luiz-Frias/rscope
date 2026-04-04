@@ -2,13 +2,11 @@
 
 use std::path::Path;
 
-use rscope_core::callgraph::{CallGraph, CallTreeNode, CallersResult, walk_project_files};
-use rscope_core::filter::is_noise_callee;
-use rscope_core::parser::provider::TreeSitterProvider;
-use rscope_core::parser::lang::detect_language;
+use rscope_core::callgraph::CallGraph;
 
+use rscope_format::convert::{callers_to_display, core_to_display, count_files_in_tree, filter_noise};
 use rscope_format::formatter::FormatConfig;
-use rscope_format::types::{BlastRadiusResult, Direction, DisplayNode};
+use rscope_format::types::{BlastRadiusResult, Direction};
 use rscope_format::{FormatKind, JsonFormatter, OutputFormatter, TextFormatter};
 
 use crate::cli::{DirectionArg, Format};
@@ -29,10 +27,12 @@ pub fn run(
         DirectionArg::Callees => Direction::CalleesOnly,
     };
 
-    // Find the file containing the target symbol
+    let mut graph = CallGraph::new(project_root.to_path_buf());
+
+    // Resolve the target file — uses graph's cached symbol data
     let target_file = match file {
         Some(f) => f.to_path_buf(),
-        None => match find_symbol_file(project_root, function) {
+        None => match graph.find_symbol_file(function) {
             Some(f) => f,
             None => {
                 eprintln!("error: symbol '{function}' not found in project");
@@ -41,8 +41,6 @@ pub fn run(
             }
         },
     };
-
-    let mut graph = CallGraph::new(project_root.to_path_buf());
 
     // Build callees (forward tree), filtering stdlib noise
     let callees = if direction_fmt != Direction::CallersOnly {
@@ -59,19 +57,16 @@ pub fn run(
         vec![]
     };
 
-    // Get the signature from the forward tree attempt
-    let signature = match graph.build_file(&target_file) {
-        Ok(data) => data
-            .symbol_metadata
-            .get(function)
-            .and_then(|m| m.signature.clone()),
-        Err(_) => None,
-    };
+    // Get the signature
+    let signature = graph
+        .build_file(&target_file)
+        .ok()
+        .and_then(|data| data.symbol_metadata.get(function).and_then(|m| m.signature.clone()));
 
     // Build callers (reverse)
     let callers = if direction_fmt != Direction::CalleesOnly {
         match graph.callers_of(&target_file, function, depth) {
-            Ok(result) => callers_result_to_display(&result),
+            Ok(result) => callers_to_display(&result),
             Err(e) => {
                 log::warn!("callers_of failed: {e}");
                 vec![]
@@ -115,72 +110,4 @@ pub fn run(
     };
 
     print!("{output}");
-}
-
-/// Scan the project to find which file contains a given symbol.
-fn find_symbol_file(project_root: &Path, symbol: &str) -> Option<std::path::PathBuf> {
-    let provider = TreeSitterProvider::new();
-
-    for file in walk_project_files(project_root) {
-        if detect_language(&file).is_none() {
-            continue;
-        }
-        if let Ok(symbols) = provider.list_symbols(&file) {
-            if symbols.iter().any(|s| s.name == symbol) {
-                return Some(file);
-            }
-        }
-    }
-    None
-}
-
-/// Convert a core CallTreeNode to a format DisplayNode, filtering noise callees.
-fn core_to_display(node: CallTreeNode) -> DisplayNode {
-    DisplayNode {
-        name: node.name,
-        file: node.file,
-        line: node.line,
-        signature: node.signature,
-        resolved: node.resolved,
-        children: node
-            .children
-            .into_iter()
-            .filter(|child| !is_noise_callee(&child.name))
-            .map(core_to_display)
-            .collect(),
-    }
-}
-
-/// Filter top-level noise callees from a DisplayNode list.
-fn filter_noise(nodes: Vec<DisplayNode>) -> Vec<DisplayNode> {
-    nodes
-        .into_iter()
-        .filter(|n| !is_noise_callee(&n.name))
-        .collect()
-}
-
-/// Convert a CallersResult into a flat list of DisplayNodes.
-fn callers_result_to_display(result: &CallersResult) -> Vec<DisplayNode> {
-    result
-        .callers
-        .iter()
-        .flat_map(|group| {
-            group.callers.iter().map(|entry| DisplayNode {
-                name: entry.symbol.clone(),
-                file: group.file.clone(),
-                line: entry.line,
-                signature: None,
-                resolved: true,
-                children: vec![],
-            })
-        })
-        .collect()
-}
-
-/// Recursively count unique files in a display tree.
-fn count_files_in_tree(nodes: &[DisplayNode], files: &mut std::collections::HashSet<String>) {
-    for node in nodes {
-        files.insert(node.file.clone());
-        count_files_in_tree(&node.children, files);
-    }
 }
