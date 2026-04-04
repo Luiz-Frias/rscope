@@ -6,6 +6,7 @@
 mod service;
 mod state;
 mod tools;
+mod watcher;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,7 +24,7 @@ fn main() {
     log::info!("rscope-mcp starting, root={}", project_root.display());
 
     let state = Arc::new(GraphState::new(project_root));
-    let service = RscopeService::new(state);
+    let service = RscopeService::new(Arc::clone(&state));
 
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -34,6 +35,8 @@ fn main() {
         });
 
     rt.block_on(async {
+        watcher::spawn(state);
+
         let transport = rmcp::transport::stdio();
         let server = service.serve(transport).await.unwrap_or_else(|e| {
             eprintln!("rscope-mcp: failed to start server: {e}");

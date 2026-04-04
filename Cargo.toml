@@ -26,7 +26,8 @@ env_logger = "0.11"
 clap = { version = "4", features = ["derive"] }
 thiserror = "2"
 rmcp = { version = "1.3", features = ["server", "transport-io"] }
-tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+notify = "8"
 
 # Workspace internal
 rscope-core = { path = "crates/rscope-core" }
