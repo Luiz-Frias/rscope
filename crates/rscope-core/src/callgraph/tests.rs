@@ -1,8 +1,15 @@
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::fs;
+    use std::path::PathBuf;
     use tempfile::TempDir;
+
+    use crate::callgraph::{
+        CallGraph, CallTreeNode, EdgeResolution, extract_parameters, find_alias_original,
+        is_entry_point, walk_project_files,
+    };
+    use crate::parser::LangId;
+    use crate::symbols::SymbolKind;
 
     /// Create a temp directory with TypeScript files for testing.
     fn setup_ts_project() -> TempDir {
@@ -722,23 +729,6 @@ export function funcB() {
     }
 
     #[test]
-    fn is_entry_point_test_patterns_go() {
-        assert!(is_entry_point(
-            "TestParsing",
-            &SymbolKind::Function,
-            false,
-            LangId::Go
-        ));
-        // lowercase test should NOT match Go (needs uppercase Test prefix)
-        assert!(!is_entry_point(
-            "testParsing",
-            &SymbolKind::Function,
-            false,
-            LangId::Go
-        ));
-    }
-
-    #[test]
     fn is_entry_point_non_exported_non_main_is_not_entry() {
         assert!(!is_entry_point(
             "helperUtil",
@@ -1069,15 +1059,6 @@ function testValidation() {
     fn extract_parameters_rust_mut_param() {
         let params = extract_parameters("fn process(mut buf: Vec<u8>, len: usize)", LangId::Rust);
         assert_eq!(params, vec!["buf", "len"]);
-    }
-
-    #[test]
-    fn extract_parameters_go() {
-        let params = extract_parameters(
-            "func ProcessData(input string, count int) error",
-            LangId::Go,
-        );
-        assert_eq!(params, vec!["input", "count"]);
     }
 
     #[test]

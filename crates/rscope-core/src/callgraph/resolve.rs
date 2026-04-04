@@ -78,7 +78,7 @@ pub(super) fn resolve_aliased_import(
 /// Parse import raw text to find the original name for an alias.
 /// Given raw text like `import { foo as bar, baz } from './utils'` and
 /// local_name "bar", returns Some("foo").
-pub(super) fn find_alias_original(raw_import: &str, local_name: &str) -> Option<String> {
+pub(crate) fn find_alias_original(raw_import: &str, local_name: &str) -> Option<String> {
     // Look for pattern: <original> as <alias>
     // This is a simple text-based search; handles the common TS/JS pattern
     let search = format!(" as {}", local_name);

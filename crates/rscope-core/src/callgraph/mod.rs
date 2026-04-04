@@ -24,3 +24,7 @@ pub use types::{
 pub use types::{extract_parameters, is_entry_point};
 
 pub use resolve::walk_project_files;
+
+// Expose internals for tests only
+#[cfg(test)]
+pub(crate) use resolve::find_alias_original;
