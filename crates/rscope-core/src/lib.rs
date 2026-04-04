@@ -11,4 +11,5 @@ pub mod fuzzy_match;
 pub mod imports;
 pub mod language;
 pub mod parser;
+pub mod rust_resolve;
 pub mod symbols;
