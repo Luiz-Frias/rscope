@@ -9,6 +9,7 @@ pub mod error;
 pub mod filter;
 pub mod fuzzy_match;
 pub mod imports;
+pub mod landscape;
 pub mod language;
 pub mod parser;
 pub mod rust_resolve;
