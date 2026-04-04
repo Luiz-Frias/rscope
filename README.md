@@ -75,6 +75,12 @@ Three-crate workspace:
 
 Languages: Rust, Python, TypeScript/JavaScript.
 
+## Documentation
+
+- **[TOOL.md](TOOL.md)** — Full command reference, output schemas, integration patterns
+- **[CLAUDE.md](CLAUDE.md)** — Project rules for AI agents
+- **[NOTICE](NOTICE)** — Attribution for extracted code
+
 ## License
 
 MIT. See [NOTICE](NOTICE) for attribution.
