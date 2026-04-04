@@ -8,30 +8,21 @@ use rscope_format::formatter::FormatConfig;
 use rscope_format::types::{BlastRadiusResult, Direction};
 use rscope_format::{FormatKind, OutputFormatter, TextFormatter};
 
-use super::{core_to_display, count_files_in_tree, filter_noise, find_symbol_file};
+use super::{core_to_display, count_files_in_tree, filter_noise};
 
-/// Execute blast_radius analysis and return AI-optimized text.
+/// Execute blast_radius analysis on a pre-resolved target file.
+///
+/// The caller must resolve `target_file` *outside* the CallGraph mutex
+/// via `tools::resolve_target_file()`.
 pub fn execute(
     graph: &mut CallGraph,
     function: &str,
-    file: Option<&str>,
+    target_file: &Path,
     depth: usize,
     direction: Direction,
 ) -> Result<String, RscopeError> {
-    let project_root = graph.project_root().to_path_buf();
-
-    let target_file = match file {
-        Some(f) => Path::new(f).to_path_buf(),
-        None => find_symbol_file(&project_root, function).ok_or_else(|| {
-            RscopeError::SymbolNotFound {
-                name: function.to_string(),
-                file: "project-wide scan".to_string(),
-            }
-        })?,
-    };
-
     let callees = if direction != Direction::CallersOnly {
-        match graph.forward_tree(&target_file, function, depth) {
+        match graph.forward_tree(target_file, function, depth) {
             Ok(tree) => filter_noise(tree.children.into_iter().map(core_to_display).collect()),
             Err(e) => {
                 log::warn!("forward_tree: {e}");
@@ -43,12 +34,12 @@ pub fn execute(
     };
 
     let signature = graph
-        .build_file(&target_file)
+        .build_file(target_file)
         .ok()
         .and_then(|data| data.symbol_metadata.get(function).and_then(|m| m.signature.clone()));
 
     let callers = if direction != Direction::CalleesOnly {
-        match graph.callers_of(&target_file, function, depth) {
+        match graph.callers_of(target_file, function, depth) {
             Ok(result) => result
                 .callers
                 .iter()

@@ -92,40 +92,69 @@ impl RscopeService {
             _ => Direction::Both,
         };
 
+        // Phase 1: resolve file OUTSIDE the mutex (expensive I/O)
+        let target_file = match tools::resolve_target_file(
+            self.state.project_root(),
+            &params.function,
+            params.file.as_deref(),
+        ) {
+            Ok(f) => f,
+            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+        };
+
+        // Phase 2: graph operations INSIDE the mutex (fast, CPU-bound)
         match self.state.with_graph(|graph| {
-            tools::blast_radius::execute(graph, &params.function, params.file.as_deref(), depth, dir)
+            tools::blast_radius::execute(graph, &params.function, &target_file, depth, dir)
         }) {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
 
-    #[tool(description = "Find all callers of a function (reverse lookup). Returns JSON with callers grouped by file.")]
+    #[tool(description = "Find all callers of a function (reverse lookup). Returns AI-optimized text with callers grouped by file.")]
     fn callers(
         &self,
         Parameters(params): Parameters<SymbolQueryParams>,
     ) -> String {
         let depth = params.depth.unwrap_or(1) as usize;
 
+        let target_file = match tools::resolve_target_file(
+            self.state.project_root(),
+            &params.function,
+            params.file.as_deref(),
+        ) {
+            Ok(f) => f,
+            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+        };
+
         match self.state.with_graph(|graph| {
-            tools::callers::execute(graph, &params.function, params.file.as_deref(), depth)
+            tools::callers::execute(graph, &params.function, &target_file, depth)
         }) {
-            Ok(json) => json,
+            Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
 
-    #[tool(description = "Forward call tree: what does this function call? Returns JSON with recursive call hierarchy.")]
+    #[tool(description = "Forward call tree: what does this function call? Returns AI-optimized text with recursive call hierarchy.")]
     fn calls(
         &self,
         Parameters(params): Parameters<SymbolQueryParams>,
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
+        let target_file = match tools::resolve_target_file(
+            self.state.project_root(),
+            &params.function,
+            params.file.as_deref(),
+        ) {
+            Ok(f) => f,
+            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+        };
+
         match self.state.with_graph(|graph| {
-            tools::calls::execute(graph, &params.function, params.file.as_deref(), depth)
+            tools::calls::execute(graph, &params.function, &target_file, depth)
         }) {
-            Ok(json) => json,
+            Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
@@ -153,10 +182,19 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
+        let target_file = match tools::resolve_target_file(
+            self.state.project_root(),
+            &params.function,
+            params.file.as_deref(),
+        ) {
+            Ok(f) => f,
+            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+        };
+
         match self.state.with_graph(|graph| {
-            tools::impact::execute(graph, &params.function, params.file.as_deref(), depth)
+            tools::impact::execute(graph, &params.function, &target_file, depth)
         }) {
-            Ok(json) => json,
+            Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
@@ -168,16 +206,25 @@ impl RscopeService {
     ) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
 
+        let target_file = match tools::resolve_target_file(
+            self.state.project_root(),
+            &params.function,
+            params.file.as_deref(),
+        ) {
+            Ok(f) => f,
+            Err(e) => return format!("rscope error [{}]: {e}", e.code()),
+        };
+
         match self.state.with_graph(|graph| {
             tools::trace_data::execute(
                 graph,
                 &params.function,
                 &params.expression,
-                params.file.as_deref(),
+                &target_file,
                 depth,
             )
         }) {
-            Ok(json) => json,
+            Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }

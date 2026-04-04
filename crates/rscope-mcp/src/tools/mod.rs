@@ -18,8 +18,32 @@ use rscope_core::parser::lang::detect_language;
 use rscope_core::parser::provider::TreeSitterProvider;
 use rscope_format::types::DisplayNode;
 
+/// Resolve a target file for a symbol query.
+///
+/// If `file` is provided, returns it directly. Otherwise scans the project
+/// to find which file contains the symbol.
+///
+/// **This is intentionally separate from `with_graph`** — file resolution
+/// does expensive I/O (walking + parsing every file) and must NOT hold the
+/// CallGraph mutex. Call this *before* `with_graph`.
+pub fn resolve_target_file(
+    project_root: &Path,
+    function: &str,
+    file: Option<&str>,
+) -> Result<PathBuf, rscope_core::error::RscopeError> {
+    match file {
+        Some(f) => Ok(Path::new(f).to_path_buf()),
+        None => find_symbol_file(project_root, function).ok_or_else(|| {
+            rscope_core::error::RscopeError::SymbolNotFound {
+                name: function.to_string(),
+                file: "project-wide scan".to_string(),
+            }
+        }),
+    }
+}
+
 /// Scan the project to find which file contains a given symbol.
-pub fn find_symbol_file(project_root: &Path, symbol: &str) -> Option<PathBuf> {
+fn find_symbol_file(project_root: &Path, symbol: &str) -> Option<PathBuf> {
     let provider = TreeSitterProvider::new();
 
     for file in walk_project_files(project_root) {

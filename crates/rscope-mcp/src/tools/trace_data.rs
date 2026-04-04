@@ -4,31 +4,35 @@ use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
 use rscope_core::error::RscopeError;
+use rscope_format::core_text::{self, DataFlowHopInfo};
 
-use super::find_symbol_file;
-
-/// Execute data flow tracing and return JSON.
+/// Execute data flow tracing on a pre-resolved target file.
 pub fn execute(
     graph: &mut CallGraph,
     function: &str,
     expression: &str,
-    file: Option<&str>,
+    target_file: &Path,
     depth: usize,
 ) -> Result<String, RscopeError> {
-    let project_root = graph.project_root().to_path_buf();
+    let result = graph.trace_data(target_file, function, expression, depth)?;
 
-    let target_file = match file {
-        Some(f) => Path::new(f).to_path_buf(),
-        None => find_symbol_file(&project_root, function).ok_or_else(|| {
-            RscopeError::SymbolNotFound {
-                name: function.to_string(),
-                file: "project-wide scan".to_string(),
-            }
-        })?,
-    };
+    let hops: Vec<DataFlowHopInfo> = result
+        .hops
+        .iter()
+        .map(|h| DataFlowHopInfo {
+            file: h.file.clone(),
+            symbol: h.symbol.clone(),
+            variable: h.variable.clone(),
+            line: h.line,
+            kind: h.flow_type.clone(),
+        })
+        .collect();
 
-    let result = graph.trace_data(&target_file, function, expression, depth)?;
-    serde_json::to_string_pretty(&result).map_err(|e| RscopeError::ParseError {
-        message: format!("JSON serialization failed: {e}"),
-    })
+    Ok(core_text::format_trace_data_text(
+        &result.expression,
+        &result.origin_file,
+        &result.origin_symbol,
+        &hops,
+        result.depth_limited,
+    ))
 }

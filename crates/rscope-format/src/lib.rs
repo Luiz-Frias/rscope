@@ -4,6 +4,7 @@
 //! or JSON — optimized for LLM context window consumption.
 
 pub mod budget;
+pub mod core_text;
 pub mod formatter;
 pub mod json;
 pub mod text;

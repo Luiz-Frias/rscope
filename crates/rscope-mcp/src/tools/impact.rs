@@ -4,30 +4,36 @@ use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
 use rscope_core::error::RscopeError;
+use rscope_format::core_text::{self, ImpactCallerInfo};
 
-use super::find_symbol_file;
-
-/// Execute impact analysis and return JSON.
+/// Execute impact analysis on a pre-resolved target file.
 pub fn execute(
     graph: &mut CallGraph,
     function: &str,
-    file: Option<&str>,
+    target_file: &Path,
     depth: usize,
 ) -> Result<String, RscopeError> {
-    let project_root = graph.project_root().to_path_buf();
+    let result = graph.impact(target_file, function, depth)?;
 
-    let target_file = match file {
-        Some(f) => Path::new(f).to_path_buf(),
-        None => find_symbol_file(&project_root, function).ok_or_else(|| {
-            RscopeError::SymbolNotFound {
-                name: function.to_string(),
-                file: "project-wide scan".to_string(),
-            }
-        })?,
-    };
+    let callers: Vec<ImpactCallerInfo> = result
+        .callers
+        .iter()
+        .map(|c| ImpactCallerInfo {
+            symbol: c.caller_symbol.clone(),
+            file: c.caller_file.clone(),
+            line: c.line,
+            is_entry_point: c.is_entry_point,
+            call_expression: c.call_expression.clone(),
+        })
+        .collect();
 
-    let result = graph.impact(&target_file, function, depth)?;
-    serde_json::to_string_pretty(&result).map_err(|e| RscopeError::ParseError {
-        message: format!("JSON serialization failed: {e}"),
-    })
+    Ok(core_text::format_impact_text(
+        &result.symbol,
+        &result.file,
+        result.signature.as_deref(),
+        &result.parameters,
+        &callers,
+        result.total_affected,
+        result.affected_files,
+    ))
 }

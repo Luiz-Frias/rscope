@@ -2,32 +2,48 @@
 
 use std::path::Path;
 
-use rscope_core::callgraph::CallGraph;
+use rscope_core::callgraph::{CallGraph, CallTreeNode};
 use rscope_core::error::RscopeError;
+use rscope_core::filter::is_noise_callee;
+use rscope_format::core_text::{self, CallTreeChild};
 
-use super::find_symbol_file;
-
-/// Execute forward call tree and return JSON.
+/// Execute forward call tree on a pre-resolved target file.
 pub fn execute(
     graph: &mut CallGraph,
     function: &str,
-    file: Option<&str>,
+    target_file: &Path,
     depth: usize,
 ) -> Result<String, RscopeError> {
-    let project_root = graph.project_root().to_path_buf();
+    let result = graph.forward_tree(target_file, function, depth)?;
 
-    let target_file = match file {
-        Some(f) => Path::new(f).to_path_buf(),
-        None => find_symbol_file(&project_root, function).ok_or_else(|| {
-            RscopeError::SymbolNotFound {
-                name: function.to_string(),
-                file: "project-wide scan".to_string(),
-            }
-        })?,
-    };
+    let children: Vec<CallTreeChild> = result
+        .children
+        .into_iter()
+        .filter(|c| !is_noise_callee(&c.name))
+        .map(core_to_child)
+        .collect();
 
-    let result = graph.forward_tree(&target_file, function, depth)?;
-    serde_json::to_string_pretty(&result).map_err(|e| RscopeError::ParseError {
-        message: format!("JSON serialization failed: {e}"),
-    })
+    Ok(core_text::format_call_tree_text(
+        &result.name,
+        &result.file,
+        result.line,
+        result.signature.as_deref(),
+        &children,
+        depth,
+    ))
+}
+
+fn core_to_child(node: CallTreeNode) -> CallTreeChild {
+    CallTreeChild {
+        name: node.name,
+        file: node.file,
+        line: node.line,
+        resolved: node.resolved,
+        children: node
+            .children
+            .into_iter()
+            .filter(|c| !is_noise_callee(&c.name))
+            .map(core_to_child)
+            .collect(),
+    }
 }
