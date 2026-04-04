@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
-use rscope_format::convert::callers_to_display;
+use rscope_format::convert::{callers_to_display, count_files_in_tree};
 use rscope_format::formatter::FormatConfig;
 use rscope_format::types::{BlastRadiusResult, Direction};
 use rscope_format::{FormatKind, JsonFormatter, OutputFormatter, TextFormatter};
@@ -46,6 +46,10 @@ pub fn run(
         .ok()
         .and_then(|data| data.symbol_metadata.get(function).and_then(|m| m.signature.clone()));
 
+    let mut files_set = std::collections::HashSet::new();
+    files_set.insert(target_file.display().to_string());
+    count_files_in_tree(&callers, &mut files_set);
+
     let result = BlastRadiusResult {
         function_name: function.to_string(),
         file_path: Some(target_file.display().to_string()),
@@ -55,7 +59,7 @@ pub fn run(
         callers,
         callees: vec![],
         touched_types: vec![],
-        files_touched: 0,
+        files_touched: files_set.len(),
     };
 
     let config = FormatConfig {

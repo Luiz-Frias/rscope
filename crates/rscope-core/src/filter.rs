@@ -1,18 +1,79 @@
 //! Call site filtering — removes noise from call graph output.
 //!
-//! Filters out common receiver methods (`.len()`, `.iter()`, `.clone()`)
-//! that appear in every function body but carry no architectural signal.
+//! Filters out common stdlib/external calls that carry no architectural signal:
+//! receiver methods (`.len()`, `.iter()`), constructors (`HashMap::new`),
+//! enum variants (`Some`, `Err`), macros (`eprintln!`), and qualified
+//! external paths (`std::fs::read`, `serde_json::from_slice`).
 
-/// Returns `true` if the callee name should be filtered out as a
-/// common receiver/stdlib method that adds noise without signal.
+/// Returns `true` if the callee name should be filtered out as noise.
 ///
-/// These are methods found on nearly every Rust type via std traits
-/// (Iterator, Clone, Display, etc.) or built-in container operations.
+/// Handles three patterns:
+/// 1. Simple names: `iter`, `clone`, `new`
+/// 2. Qualified paths: `HashMap::new` → checks last segment `new`
+/// 3. External prefixes: `std::`, `serde_json::`, `thread::` etc.
 pub fn is_noise_callee(name: &str) -> bool {
     let base = name.trim_end_matches('!');
 
+    // Check if it's a qualified path from an external crate/stdlib
+    if is_external_qualified(base) {
+        return true;
+    }
+
+    // Check if it's a known enum variant / constructor pattern
+    if is_enum_variant_or_constructor(base) {
+        return true;
+    }
+
+    // For qualified names like `HashMap::new`, extract the last segment
+    let leaf = base.rsplit("::").next().unwrap_or(base);
+
+    is_noise_leaf(leaf)
+}
+
+/// Check if a qualified path is from a known external crate/stdlib.
+fn is_external_qualified(name: &str) -> bool {
+    let first = name.split("::").next().unwrap_or(name);
     matches!(
-        base,
+        first,
+        "std" | "core" | "alloc" | "serde" | "serde_json" | "serde_yaml"
+            | "tokio" | "thread" | "Stdio" | "Command" | "Path"
+            | "PathBuf" | "OsStr" | "OsString"
+    )
+}
+
+/// Check if the name is an enum variant or common constructor pattern.
+fn is_enum_variant_or_constructor(name: &str) -> bool {
+    // Enum variants are PascalCase single words: Some, None, Ok, Err
+    // Type::method patterns: HashMap::new, Vec::with_capacity
+    if let Some(first_char) = name.chars().next() {
+        if first_char.is_uppercase() && !name.contains("::") {
+            return matches!(
+                name,
+                "Some" | "None" | "Ok" | "Err" | "String" | "Vec" | "Box"
+            );
+        }
+    }
+
+    // Qualified Type::method where Type is a stdlib/common container
+    if let Some((type_part, _method)) = name.split_once("::") {
+        return matches!(
+            type_part,
+            "HashMap" | "HashSet" | "BTreeMap" | "BTreeSet"
+                | "Vec" | "VecDeque" | "String" | "Box" | "Rc" | "Arc"
+                | "Path" | "PathBuf" | "OsStr" | "OsString"
+                | "File" | "Stdio" | "Command" | "Duration" | "Instant"
+                | "Mutex" | "RwLock" | "Cow" | "Cell" | "RefCell"
+                | "Option" | "Result"
+        );
+    }
+
+    false
+}
+
+/// Check if a leaf name (last segment) is a known noise method.
+fn is_noise_leaf(leaf: &str) -> bool {
+    matches!(
+        leaf,
         // Iterator / collection
         "iter" | "into_iter" | "map" | "filter" | "filter_map" | "flat_map"
             | "collect" | "for_each" | "enumerate" | "zip" | "chain"
@@ -29,7 +90,7 @@ pub fn is_noise_callee(name: &str) -> bool {
         // Clone / conversion
             | "clone" | "to_owned" | "to_string" | "to_string_lossy"
             | "into" | "from" | "as_ref" | "as_mut" | "as_str"
-            | "as_bytes" | "as_slice" | "as_deref"
+            | "as_bytes" | "as_slice" | "as_deref" | "as_object_mut"
         // Option / Result
             | "unwrap" | "unwrap_or" | "unwrap_or_else" | "unwrap_or_default"
             | "expect" | "ok" | "err" | "is_some" | "is_none"
@@ -51,9 +112,13 @@ pub fn is_noise_callee(name: &str) -> bool {
             | "unreachable" | "panic" | "assert" | "assert_eq" | "assert_ne" | "vec"
         // Smart pointer / sync
             | "borrow" | "borrow_mut" | "deref" | "deref_mut" | "lock"
+            | "read" | "write_all" | "read_to_string"
         // Path / fs
             | "exists" | "is_file" | "is_dir" | "extension" | "file_name"
             | "parent" | "canonicalize"
+        // IO / process
+            | "spawn" | "stdin" | "stdout" | "stderr" | "args" | "arg"
+            | "piped" | "wait" | "kill"
         // Misc ubiquitous
             | "default" | "new" | "with_capacity" | "sort" | "sort_by"
             | "sort_by_key" | "reverse"
@@ -65,24 +130,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn filters_iterator_methods() {
+    fn filters_simple_methods() {
         assert!(is_noise_callee("iter"));
         assert!(is_noise_callee("collect"));
-        assert!(is_noise_callee("map"));
+        assert!(is_noise_callee("new"));
     }
 
     #[test]
-    fn filters_macros_with_bang() {
+    fn filters_qualified_stdlib() {
+        assert!(is_noise_callee("HashMap::new"));
+        assert!(is_noise_callee("Vec::with_capacity"));
+        assert!(is_noise_callee("String::new"));
+        assert!(is_noise_callee("std::fs::read"));
+        assert!(is_noise_callee("serde_json::from_slice"));
+        assert!(is_noise_callee("serde_json::json!"));
+    }
+
+    #[test]
+    fn filters_enum_variants() {
+        assert!(is_noise_callee("Some"));
+        assert!(is_noise_callee("Err"));
+        assert!(is_noise_callee("None"));
+        assert!(is_noise_callee("Ok"));
+    }
+
+    #[test]
+    fn filters_macros() {
         assert!(is_noise_callee("eprintln!"));
-        assert!(is_noise_callee("println!"));
         assert!(is_noise_callee("format!"));
+        assert!(is_noise_callee("serde_json::json!"));
     }
 
     #[test]
-    fn keeps_domain_functions() {
-        assert!(!is_noise_callee("compute_recall"));
-        assert!(!is_noise_callee("run_search_phase"));
-        assert!(!is_noise_callee("build_file_data"));
+    fn filters_io_process() {
+        assert!(is_noise_callee("Stdio::piped"));
+        assert!(is_noise_callee("Command::new"));
+        assert!(is_noise_callee("thread::spawn"));
     }
 
     #[test]
@@ -90,5 +173,16 @@ mod tests {
         assert!(is_noise_callee("unwrap_or_else"));
         assert!(is_noise_callee("ok_or"));
         assert!(is_noise_callee("map_err"));
+    }
+
+    #[test]
+    fn keeps_domain_functions() {
+        assert!(!is_noise_callee("compute_recall"));
+        assert!(!is_noise_callee("run_search_phase"));
+        assert!(!is_noise_callee("build_file_data"));
+        assert!(!is_noise_callee("run_sca_search_batch"));
+        assert!(!is_noise_callee("load_chunk_provenance_map"));
+        assert!(!is_noise_callee("search_output_to_run"));
+        assert!(!is_noise_callee("collect_batch_results"));
     }
 }
