@@ -4,28 +4,37 @@ use std::path::{Path, PathBuf};
 
 use crate::imports::ImportBlock;
 use crate::parser::detect_language;
+use crate::rust_resolve::{self, ModTree};
 
 // ---------------------------------------------------------------------------
 // Module path resolution
 // ---------------------------------------------------------------------------
 
-/// Resolve a module path (e.g. './utils') relative to a directory.
+/// Resolve a module path relative to a directory.
 ///
-/// Tries common file extensions for TypeScript/JavaScript projects.
+/// Handles both TS/JS relative imports (`./utils`) and Rust use paths
+/// (`crate::server::handler`). For Rust paths, `project_root` is used
+/// to find the crate's `src/` directory.
 pub(crate) fn resolve_module_path(from_dir: &Path, module_path: &str) -> Option<PathBuf> {
-    // Only handle relative imports
+    // Rust crate-rooted paths: crate::, self::, super::
+    if module_path.starts_with("crate::")
+        || module_path.starts_with("self::")
+        || module_path.starts_with("super::")
+    {
+        return resolve_rust_module_path(from_dir, module_path);
+    }
+
+    // TS/JS relative imports
     if !module_path.starts_with('.') {
         return None;
     }
 
     let base = from_dir.join(module_path);
 
-    // Try exact path first
     if base.is_file() {
         return Some(std::fs::canonicalize(&base).unwrap_or(base));
     }
 
-    // Try common extensions
     let extensions = [".ts", ".tsx", ".js", ".jsx"];
     for ext in &extensions {
         let with_ext = base.with_extension(ext.trim_start_matches('.'));
@@ -34,7 +43,6 @@ pub(crate) fn resolve_module_path(from_dir: &Path, module_path: &str) -> Option<
         }
     }
 
-    // Try as directory with index file
     if base.is_dir() {
         if let Some(index) = find_index_file(&base) {
             return Some(index);
@@ -42,6 +50,43 @@ pub(crate) fn resolve_module_path(from_dir: &Path, module_path: &str) -> Option<
     }
 
     None
+}
+
+/// Resolve a Rust use path (`crate::foo::bar`) to a file path.
+///
+/// Walks up from `from_dir` to find the crate root (src/ directory),
+/// then resolves the path through the module tree.
+fn resolve_rust_module_path(from_dir: &Path, use_path: &str) -> Option<PathBuf> {
+    // Find the crate root by walking up from from_dir looking for src/lib.rs or src/main.rs
+    let crate_root = find_crate_src_root(from_dir)?;
+    let mod_tree = ModTree::from_crate_root(&crate_root);
+
+    // Construct a synthetic "from_file" for self::/super:: resolution
+    // from_dir is the directory of the calling file
+    let from_file = from_dir.join("_.rs"); // placeholder filename
+
+    let (file, _symbol) = rust_resolve::resolve_rust_use_path(&mod_tree, use_path, &from_file)?;
+    Some(file)
+}
+
+/// Walk up from a directory to find the `src/` directory containing lib.rs or main.rs.
+fn find_crate_src_root(from_dir: &Path) -> Option<PathBuf> {
+    let mut dir = from_dir;
+    loop {
+        // Check if this IS the src dir
+        if dir.join("lib.rs").is_file() || dir.join("main.rs").is_file() {
+            return Some(dir.to_path_buf());
+        }
+        // Check for src/ subdirectory
+        let src = dir.join("src");
+        if src.join("lib.rs").is_file() || src.join("main.rs").is_file() {
+            return Some(src);
+        }
+        match dir.parent() {
+            Some(parent) => dir = parent,
+            None => return None,
+        }
+    }
 }
 
 /// Find an index file in a directory.
