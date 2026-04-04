@@ -152,11 +152,20 @@ fn build_tree(
                 continue;
             }
 
+            // Don't burn depth on well-known passthrough dirs like `src/`.
+            // A Rust workspace `crates/foo/src/*.rs` would otherwise need
+            // depth=4 just to see files.
+            let depth_cost = if dir_name == "src" || dir_name == "lib" {
+                0
+            } else {
+                1
+            };
+
             let children = build_tree(
                 project_root,
                 &path,
                 file_symbols,
-                current_depth + 1,
+                current_depth + depth_cost,
                 max_depth,
             );
             if children.is_empty() {
