@@ -47,7 +47,7 @@ pub fn run(
         Ok(s) => s,
         Err(e) => {
             eprintln!("error: {e}");
-            return;
+            std::process::exit(1);
         }
     };
 
@@ -56,7 +56,7 @@ pub fn run(
         depth,
         total_modules: scan.total_modules,
         total_functions: scan.total_functions,
-        entries: scan.entries.into_iter().map(core_to_format).collect(),
+        entries: scan.entries.into_iter().map(Into::into).collect(),
         cross_module_edges: scan.cross_module_edges,
     };
 
@@ -74,42 +74,4 @@ pub fn run(
     };
 
     print!("{output}");
-}
-
-/// Convert a core `LandscapeNode` into a format `LandscapeEntry`.
-///
-/// The returned entry preserves the node's `path`, `is_dir`, `pub_functions`,
-/// `modules`, `symbols`, and recursively converts `children`. The `hotspot_callers`
-/// field is set to `None`.
-///
-/// # Examples
-///
-/// ```no_run
-/// use rscope_core::landscape::LandscapeNode;
-/// use rscope_format::types::LandscapeEntry;
-///
-/// let node = LandscapeNode {
-///     path: "src".into(),
-///     is_dir: true,
-///     pub_functions: 0,
-///     modules: 0,
-///     symbols: vec![],
-///     children: vec![],
-/// };
-///
-/// // Convert to the format type
-/// let entry: LandscapeEntry = crate::core_to_format(node);
-/// assert_eq!(entry.path, "src");
-/// assert!(entry.hotspot_callers.is_none());
-/// ```
-fn core_to_format(node: landscape::LandscapeNode) -> LandscapeEntry {
-    LandscapeEntry {
-        path: node.path,
-        is_dir: node.is_dir,
-        pub_functions: node.pub_functions,
-        modules: node.modules,
-        symbols: node.symbols,
-        hotspot_callers: None,
-        children: node.children.into_iter().map(core_to_format).collect(),
-    }
 }

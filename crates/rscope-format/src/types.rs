@@ -62,3 +62,17 @@ pub struct LandscapeResult {
     /// (from_module, to_module, call_count)
     pub cross_module_edges: Vec<(String, String, usize)>,
 }
+
+impl From<rscope_core::landscape::LandscapeNode> for LandscapeEntry {
+    fn from(node: rscope_core::landscape::LandscapeNode) -> Self {
+        LandscapeEntry {
+            path: node.path,
+            is_dir: node.is_dir,
+            pub_functions: node.pub_functions,
+            modules: node.modules,
+            symbols: node.symbols,
+            hotspot_callers: None,
+            children: node.children.into_iter().map(Into::into).collect(),
+        }
+    }
+}

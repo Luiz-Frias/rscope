@@ -64,33 +64,43 @@ pub fn build_landscape(
         };
 
         // Extract symbols
-        if let Ok(symbols) = provider.list_symbols(&file_path) {
-            let infos: Vec<FileSymbolInfo> = symbols
-                .iter()
-                .map(|s| FileSymbolInfo {
-                    name: s.name.clone(),
-                    kind: s.kind.clone(),
-                    exported: s.exported,
-                })
-                .collect();
-            file_symbols.insert(file_path.clone(), infos);
+        match provider.list_symbols(&file_path) {
+            Ok(symbols) => {
+                let infos: Vec<FileSymbolInfo> = symbols
+                    .iter()
+                    .map(|s| FileSymbolInfo {
+                        name: s.name.clone(),
+                        kind: s.kind.clone(),
+                        exported: s.exported,
+                    })
+                    .collect();
+                file_symbols.insert(file_path.clone(), infos);
+            }
+            Err(e) => {
+                log::debug!("failed to list symbols for {}: {e}", file_path.display());
+            }
         }
 
         // Extract import edges for cross-module detection
-        if let Ok(tree_and_source) = std::fs::read_to_string(&file_path) {
-            let mut parser = tree_sitter::Parser::new();
-            let grammar = crate::parser::lang::grammar_for(lang);
-            if parser.set_language(&grammar).is_ok() {
-                if let Some(tree) = parser.parse(&tree_and_source, None) {
-                    let block = imports::parse_imports(&tree_and_source, &tree, lang);
-                    let from_mod = module_name(root, &file_path);
-                    for imp in &block.imports {
-                        let to_mod = first_segment(&imp.module_path);
-                        if !to_mod.is_empty() && to_mod != from_mod {
-                            import_edges.push((from_mod.clone(), to_mod));
+        match std::fs::read_to_string(&file_path) {
+            Ok(tree_and_source) => {
+                let mut parser = tree_sitter::Parser::new();
+                let grammar = crate::parser::lang::grammar_for(lang);
+                if parser.set_language(&grammar).is_ok() {
+                    if let Some(tree) = parser.parse(&tree_and_source, None) {
+                        let block = imports::parse_imports(&tree_and_source, &tree, lang);
+                        let from_mod = module_name(root, &file_path);
+                        for imp in &block.imports {
+                            let to_mod = first_segment(&imp.module_path);
+                            if !to_mod.is_empty() && to_mod != from_mod {
+                                import_edges.push((from_mod.clone(), to_mod));
+                            }
                         }
                     }
                 }
+            }
+            Err(e) => {
+                log::debug!("failed to read imports for {}: {e}", file_path.display());
             }
         }
     }
@@ -183,8 +193,7 @@ fn build_tree(
             }
 
             let pub_fns = count_functions(&children);
-            let mods = children.iter().filter(|c| c.is_dir).count()
-                + children.iter().filter(|c| !c.is_dir).count();
+            let mods = children.iter().filter(|c| c.is_dir).count();
 
             entries.push(LandscapeNode {
                 path: name,
@@ -215,14 +224,8 @@ fn build_tree(
                 .map(|s| s.name.clone())
                 .collect();
 
-            let file_name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-
             entries.push(LandscapeNode {
-                path: file_name,
+                path: name,
                 is_dir: false,
                 pub_functions: pub_fns,
                 modules: 0,
