@@ -70,14 +70,48 @@ pub(crate) fn node_text<'a>(source: &'a str, node: &Node) -> &'a str {
     &source[node.byte_range()]
 }
 
-/// Extract the first line of a node as its signature.
+/// Extract the signature of a function/method/class node.
+///
+/// Captures everything up to (but not including) the opening `{` body,
+/// handling multi-line signatures like:
+/// ```text
+/// pub fn process(
+///     input: &[u8],
+///     config: &Config,
+/// ) -> Result<Output>
+/// ```
+///
+/// Collapses multi-line signatures onto a single line with normalized whitespace.
 pub(crate) fn extract_signature(source: &str, node: &Node) -> String {
     let text = node_text(source, node);
-    let first_line = text.lines().next().unwrap_or(text);
-    // Trim trailing opening brace if present
-    let trimmed = first_line.trim_end();
-    let trimmed = trimmed.strip_suffix('{').unwrap_or(trimmed).trim_end();
-    trimmed.to_string()
+
+    // Find the opening brace that starts the body
+    // Be careful not to match braces inside generics: `HashMap<K, V>`
+    // Use a simple depth tracker for angle brackets and parens
+    let mut depth = 0i32;
+    let mut sig_end = text.len();
+
+    for (i, ch) in text.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = (depth - 1).max(0),
+            '{' if depth == 0 => {
+                sig_end = i;
+                break;
+            }
+            _ => {}
+        }
+    }
+
+    let raw_sig = &text[..sig_end];
+
+    // Collapse multi-line to single line, normalize whitespace
+    let collapsed: String = raw_sig
+        .split_whitespace()
+        .collect::<Vec<&str>>()
+        .join(" ");
+
+    collapsed
 }
 
 /// Remove duplicate symbols based on (name, kind, start_line).
