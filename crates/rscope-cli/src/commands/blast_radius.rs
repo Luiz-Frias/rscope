@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use rscope_core::callgraph::{CallGraph, CallTreeNode, CallersResult, walk_project_files};
+use rscope_core::filter::is_noise_callee;
 use rscope_core::parser::provider::TreeSitterProvider;
 use rscope_core::parser::lang::detect_language;
 
@@ -43,10 +44,12 @@ pub fn run(
 
     let mut graph = CallGraph::new(project_root.to_path_buf());
 
-    // Build callees (forward tree)
+    // Build callees (forward tree), filtering stdlib noise
     let callees = if direction_fmt != Direction::CallersOnly {
         match graph.forward_tree(&target_file, function, depth) {
-            Ok(tree) => tree.children.into_iter().map(core_to_display).collect(),
+            Ok(tree) => filter_noise(
+                tree.children.into_iter().map(core_to_display).collect(),
+            ),
             Err(e) => {
                 log::warn!("forward_tree failed: {e}");
                 vec![]
@@ -131,7 +134,7 @@ fn find_symbol_file(project_root: &Path, symbol: &str) -> Option<std::path::Path
     None
 }
 
-/// Convert a core CallTreeNode to a format DisplayNode.
+/// Convert a core CallTreeNode to a format DisplayNode, filtering noise callees.
 fn core_to_display(node: CallTreeNode) -> DisplayNode {
     DisplayNode {
         name: node.name,
@@ -139,8 +142,21 @@ fn core_to_display(node: CallTreeNode) -> DisplayNode {
         line: node.line,
         signature: node.signature,
         resolved: node.resolved,
-        children: node.children.into_iter().map(core_to_display).collect(),
+        children: node
+            .children
+            .into_iter()
+            .filter(|child| !is_noise_callee(&child.name))
+            .map(core_to_display)
+            .collect(),
     }
+}
+
+/// Filter top-level noise callees from a DisplayNode list.
+fn filter_noise(nodes: Vec<DisplayNode>) -> Vec<DisplayNode> {
+    nodes
+        .into_iter()
+        .filter(|n| !is_noise_callee(&n.name))
+        .collect()
 }
 
 /// Convert a CallersResult into a flat list of DisplayNodes.
