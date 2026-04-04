@@ -1,24 +1,25 @@
 //! `rscope callers` command handler.
 //!
-//! Uses `trace_to` to produce a hierarchical caller tree (entry point → ... → target)
-//! rather than a flat list of call sites.
+//! Default: flat list of direct call sites via `callers_of`.
+//! With `--tree`: hierarchical tree via `trace_to` (entry point → ... → target).
 
 use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
+use rscope_format::convert::{callers_to_display, count_files_in_tree};
 use rscope_format::formatter::FormatConfig;
-use rscope_format::types::DisplayNode;
+use rscope_format::types::{BlastRadiusResult, Direction, DisplayNode};
 use rscope_format::{FormatKind, JsonFormatter, OutputFormatter, TextFormatter};
-use rscope_format::types::{BlastRadiusResult, Direction};
 
 use crate::cli::Format;
 
-/// Execute the callers command using trace_to for hierarchical output.
+/// Execute the callers command.
 pub fn run(
     project_root: &Path,
     function: &str,
     file: Option<&Path>,
     depth: usize,
+    tree: bool,
     format: Format,
     budget: Option<usize>,
 ) {
@@ -36,11 +37,23 @@ pub fn run(
         },
     };
 
-    let trace = match graph.trace_to(&target_file, function, depth) {
-        Ok(result) => result,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return;
+    let callers = if tree {
+        // Hierarchical: trace_to produces entry_point → ... → target paths
+        match graph.trace_to(&target_file, function, depth) {
+            Ok(trace) => merge_trace_paths(&trace.paths),
+            Err(e) => {
+                eprintln!("error: {e}");
+                return;
+            }
+        }
+    } else {
+        // Flat: direct call sites grouped by file
+        match graph.callers_of(&target_file, function, depth) {
+            Ok(result) => callers_to_display(&result),
+            Err(e) => {
+                eprintln!("error: {e}");
+                return;
+            }
         }
     };
 
@@ -49,14 +62,9 @@ pub fn run(
         .ok()
         .and_then(|data| data.symbol_metadata.get(function).and_then(|m| m.signature.clone()));
 
-    // Convert trace paths into a tree of DisplayNodes.
-    // Each path is entry_point → ... → target. We build a merged tree
-    // where shared prefixes are collapsed.
-    let callers = merge_trace_paths(&trace.paths);
-
     let mut files_set = std::collections::HashSet::new();
     files_set.insert(target_file.display().to_string());
-    count_files(&callers, &mut files_set);
+    count_files_in_tree(&callers, &mut files_set);
 
     let result = BlastRadiusResult {
         function_name: function.to_string(),
@@ -86,19 +94,14 @@ pub fn run(
     print!("{output}");
 }
 
-/// Merge trace paths into a tree. Each path goes from entry point to target.
-/// Shared prefixes (same symbol+file) are collapsed into single nodes with
-/// diverging children.
+/// Merge trace paths into a tree with shared-prefix collapsing.
 fn merge_trace_paths(paths: &[rscope_core::callgraph::TracePath]) -> Vec<DisplayNode> {
     let mut roots: Vec<DisplayNode> = Vec::new();
-
     for path in paths {
-        if path.hops.is_empty() {
-            continue;
+        if !path.hops.is_empty() {
+            insert_path(&mut roots, &path.hops, 0);
         }
-        insert_path(&mut roots, &path.hops, 0);
     }
-
     roots
 }
 
@@ -110,17 +113,11 @@ fn insert_path(
     if idx >= hops.len() {
         return;
     }
-
     let hop = &hops[idx];
 
-    // Find existing node at this level with same symbol+file
-    let existing = nodes.iter_mut().find(|n| n.name == hop.symbol && n.file == hop.file);
-
-    if let Some(node) = existing {
-        // Shared prefix — recurse into children
+    if let Some(node) = nodes.iter_mut().find(|n| n.name == hop.symbol && n.file == hop.file) {
         insert_path(&mut node.children, hops, idx + 1);
     } else {
-        // New branch — create the rest of the path
         let mut node = DisplayNode {
             name: hop.symbol.clone(),
             file: hop.file.clone(),
@@ -129,19 +126,7 @@ fn insert_path(
             resolved: true,
             children: vec![],
         };
-
-        // Build remaining hops as nested children
-        if idx + 1 < hops.len() {
-            insert_path(&mut node.children, hops, idx + 1);
-        }
-
+        insert_path(&mut node.children, hops, idx + 1);
         nodes.push(node);
-    }
-}
-
-fn count_files(nodes: &[DisplayNode], files: &mut std::collections::HashSet<String>) {
-    for node in nodes {
-        files.insert(node.file.clone());
-        count_files(&node.children, files);
     }
 }

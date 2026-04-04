@@ -71,6 +71,10 @@ pub enum Command {
         /// Recursive depth (1 = direct callers only).
         #[arg(long, default_value = "1")]
         depth: usize,
+
+        /// Show nested call chain tree (entry point → ... → target).
+        #[arg(long)]
+        tree: bool,
     },
 
     /// Forward call tree from a function.
