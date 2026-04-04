@@ -7,7 +7,7 @@ mod service;
 mod state;
 mod tools;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use rmcp::ServiceExt;

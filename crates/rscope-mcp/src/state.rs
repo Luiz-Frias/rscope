@@ -133,6 +133,8 @@ impl GraphState {
     }
 
     /// Force-invalidate the cache. Next `with_graph` call will rebuild.
+    ///
+    /// Called by the file watcher when source files change during a session.
     pub async fn invalidate(&self) -> Result<(), RscopeError> {
         let mut entry = self.inner.lock().await;
         entry.graph = None;
