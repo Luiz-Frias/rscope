@@ -14,7 +14,6 @@ use serde::Serialize;
 use tree_sitter::{Parser, Tree};
 
 use crate::calls::extract_calls_full;
-use crate::edit::line_col_to_byte;
 use crate::error::RscopeError;
 use crate::imports::{self, ImportBlock};
 use crate::parser::{detect_language, grammar_for, LangId};
@@ -194,11 +193,6 @@ pub fn is_entry_point(name: &str, kind: &SymbolKind, exported: bool, lang: LangI
             // starts with test_
             lower.starts_with("test_")
         }
-        LangId::Go => {
-            // starts with Test (case-sensitive)
-            name.starts_with("Test")
-        }
-        LangId::Markdown => false,
     }
 }
 
@@ -460,14 +454,6 @@ fn extract_param_name(param: &str, lang: LangId) -> String {
 
     // Strip trailing `?` (optional params in TS)
     let name = name.trim_end_matches('?');
-
-    // For Go, the name might be just `name Type` — take the first word
-    if lang == LangId::Go && !name.contains(' ') {
-        return name.to_string();
-    }
-    if lang == LangId::Go {
-        return name.split_whitespace().next().unwrap_or("").to_string();
-    }
 
     name.to_string()
 }
@@ -2332,6 +2318,46 @@ pub fn walk_project_files(root: &Path) -> impl Iterator<Item = PathBuf> {
         .filter(|entry| entry.file_type().map_or(false, |ft| ft.is_file()))
         .filter(|entry| detect_language(entry.path()).is_some())
         .map(|entry| entry.into_path())
+}
+
+// ---------------------------------------------------------------------------
+// Utility: line/col → byte offset
+// ---------------------------------------------------------------------------
+
+/// Convert a 0-based (line, col) position to a byte offset in source text.
+///
+/// Handles both `\n` and `\r\n` line endings. Clamps col to line length.
+/// Extracted from aft's edit.rs — pure utility, no edit.rs dependency needed.
+fn line_col_to_byte(source: &str, line: u32, col: u32) -> usize {
+    let bytes = source.as_bytes();
+    let target_line = line as usize;
+    let mut current_line = 0usize;
+    let mut line_start = 0usize;
+
+    loop {
+        let mut line_end = line_start;
+        while line_end < bytes.len() && bytes[line_end] != b'\n' && bytes[line_end] != b'\r' {
+            line_end += 1;
+        }
+
+        if current_line == target_line {
+            return line_start + (col as usize).min(line_end.saturating_sub(line_start));
+        }
+
+        if line_end >= bytes.len() {
+            return source.len();
+        }
+
+        line_start = if bytes[line_end] == b'\r'
+            && line_end + 1 < bytes.len()
+            && bytes[line_end + 1] == b'\n'
+        {
+            line_end + 2
+        } else {
+            line_end + 1
+        };
+        current_line += 1;
+    }
 }
 
 // ---------------------------------------------------------------------------

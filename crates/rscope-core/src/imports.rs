@@ -119,8 +119,6 @@ pub fn parse_imports(source: &str, tree: &Tree, lang: LangId) -> ImportBlock {
         LangId::TypeScript | LangId::Tsx | LangId::JavaScript => parse_ts_imports(source, tree),
         LangId::Python => parse_py_imports(source, tree),
         LangId::Rust => parse_rs_imports(source, tree),
-        LangId::Go => parse_go_imports(source, tree),
-        LangId::Markdown => ImportBlock::empty(),
     }
 }
 
@@ -291,8 +289,6 @@ pub fn generate_import_line(
         }
         LangId::Python => generate_py_import_line(module_path, names, default_import),
         LangId::Rust => generate_rs_import_line(module_path, names, type_only),
-        LangId::Go => generate_go_import_line(module_path, default_import, false),
-        LangId::Markdown => String::new(),
     }
 }
 
@@ -305,7 +301,6 @@ pub fn is_supported(lang: LangId) -> bool {
             | LangId::JavaScript
             | LangId::Python
             | LangId::Rust
-            | LangId::Go
     )
 }
 
@@ -324,8 +319,6 @@ pub fn classify_group(lang: LangId, module_path: &str) -> ImportGroup {
         LangId::TypeScript | LangId::Tsx | LangId::JavaScript => classify_group_ts(module_path),
         LangId::Python => classify_group_py(module_path),
         LangId::Rust => classify_group_rs(module_path),
-        LangId::Go => classify_group_go(module_path),
-        LangId::Markdown => ImportGroup::External,
     }
 }
 
@@ -1174,193 +1167,6 @@ fn generate_rs_import_line(module_path: &str, names: &[String], _type_only: bool
     }
 }
 
-// ---------------------------------------------------------------------------
-// Go implementation
-// ---------------------------------------------------------------------------
-
-/// Classify a Go import path into a group.
-pub fn classify_group_go(module_path: &str) -> ImportGroup {
-    // stdlib paths don't contain dots (e.g., "fmt", "os", "net/http")
-    // external paths contain dots (e.g., "github.com/pkg/errors")
-    if module_path.contains('.') {
-        ImportGroup::External
-    } else {
-        ImportGroup::Stdlib
-    }
-}
-
-/// Parse imports from a Go file.
-fn parse_go_imports(source: &str, tree: &Tree) -> ImportBlock {
-    let root = tree.root_node();
-    let mut imports = Vec::new();
-
-    let mut cursor = root.walk();
-    if !cursor.goto_first_child() {
-        return ImportBlock::empty();
-    }
-
-    loop {
-        let node = cursor.node();
-        if node.kind() == "import_declaration" {
-            parse_go_import_declaration(source, &node, &mut imports);
-        }
-        if !cursor.goto_next_sibling() {
-            break;
-        }
-    }
-
-    let byte_range = import_byte_range(&imports);
-
-    ImportBlock {
-        imports,
-        byte_range,
-    }
-}
-
-/// Parse a single Go import_declaration (may contain one or multiple specs).
-fn parse_go_import_declaration(source: &str, node: &Node, imports: &mut Vec<ImportStatement>) {
-    let mut c = node.walk();
-    if c.goto_first_child() {
-        loop {
-            let child = c.node();
-            match child.kind() {
-                "import_spec" => {
-                    if let Some(imp) = parse_go_import_spec(source, &child) {
-                        imports.push(imp);
-                    }
-                }
-                "import_spec_list" => {
-                    // Grouped imports: walk into the list
-                    let mut lc = child.walk();
-                    if lc.goto_first_child() {
-                        loop {
-                            if lc.node().kind() == "import_spec" {
-                                if let Some(imp) = parse_go_import_spec(source, &lc.node()) {
-                                    imports.push(imp);
-                                }
-                            }
-                            if !lc.goto_next_sibling() {
-                                break;
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-            if !c.goto_next_sibling() {
-                break;
-            }
-        }
-    }
-}
-
-/// Parse a single Go import_spec node.
-fn parse_go_import_spec(source: &str, node: &Node) -> Option<ImportStatement> {
-    let raw_text = source[node.byte_range()].to_string();
-    let byte_range = node.byte_range();
-
-    let mut import_path = String::new();
-    let mut alias = None;
-
-    let mut c = node.walk();
-    if c.goto_first_child() {
-        loop {
-            let child = c.node();
-            match child.kind() {
-                "interpreted_string_literal" => {
-                    // Extract the path without quotes
-                    let text = source[child.byte_range()].to_string();
-                    import_path = text.trim_matches('"').to_string();
-                }
-                "identifier" | "blank_identifier" | "dot" => {
-                    // This is an alias (e.g., `alias "path"` or `. "path"` or `_ "path"`)
-                    alias = Some(source[child.byte_range()].to_string());
-                }
-                _ => {}
-            }
-            if !c.goto_next_sibling() {
-                break;
-            }
-        }
-    }
-
-    if import_path.is_empty() {
-        return None;
-    }
-
-    let group = classify_group_go(&import_path);
-
-    Some(ImportStatement {
-        module_path: import_path,
-        names: Vec::new(),
-        default_import: alias,
-        namespace_import: None,
-        kind: ImportKind::Value,
-        group,
-        byte_range,
-        raw_text,
-    })
-}
-
-/// Public API for Go import line generation (used by add_import handler).
-pub fn generate_go_import_line_pub(
-    module_path: &str,
-    alias: Option<&str>,
-    in_group: bool,
-) -> String {
-    generate_go_import_line(module_path, alias, in_group)
-}
-
-/// Generate a Go import line (public API for command handler).
-///
-/// `in_group` controls whether to generate a spec for insertion into an
-/// existing grouped import (`\t"path"`) or a standalone import (`import "path"`).
-fn generate_go_import_line(module_path: &str, alias: Option<&str>, in_group: bool) -> String {
-    if in_group {
-        // Spec for grouped import block
-        match alias {
-            Some(a) => format!("\t{a} \"{module_path}\""),
-            None => format!("\t\"{module_path}\""),
-        }
-    } else {
-        // Standalone import
-        match alias {
-            Some(a) => format!("import {a} \"{module_path}\""),
-            None => format!("import \"{module_path}\""),
-        }
-    }
-}
-
-/// Check if a Go import block has a grouped import declaration.
-/// Returns the byte range of the import_spec_list if found.
-pub fn go_has_grouped_import(_source: &str, tree: &Tree) -> Option<Range<usize>> {
-    let root = tree.root_node();
-    let mut cursor = root.walk();
-    if !cursor.goto_first_child() {
-        return None;
-    }
-
-    loop {
-        let node = cursor.node();
-        if node.kind() == "import_declaration" {
-            let mut c = node.walk();
-            if c.goto_first_child() {
-                loop {
-                    if c.node().kind() == "import_spec_list" {
-                        return Some(c.node().byte_range());
-                    }
-                    if !c.goto_next_sibling() {
-                        break;
-                    }
-                }
-            }
-        }
-        if !cursor.goto_next_sibling() {
-            break;
-        }
-    }
-    None
-}
 
 /// Skip past a newline character at the given position.
 fn skip_newline(source: &str, pos: usize) -> usize {
@@ -1831,79 +1637,4 @@ import { c } from 'charlie';
         assert_eq!(line, "use std::fmt::Display;");
     }
 
-    // --- Go parsing ---
-
-    fn parse_go(source: &str) -> (Tree, ImportBlock) {
-        let grammar = grammar_for(LangId::Go);
-        let mut parser = Parser::new();
-        parser.set_language(&grammar).unwrap();
-        let tree = parser.parse(source, None).unwrap();
-        let block = parse_imports(source, &tree, LangId::Go);
-        (tree, block)
-    }
-
-    #[test]
-    fn parse_go_single_import() {
-        let source = "package main\n\nimport \"fmt\"\n";
-        let (_, block) = parse_go(source);
-        assert_eq!(block.imports.len(), 1);
-        assert_eq!(block.imports[0].module_path, "fmt");
-        assert_eq!(block.imports[0].group, ImportGroup::Stdlib);
-    }
-
-    #[test]
-    fn parse_go_grouped_import() {
-        let source =
-            "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\n\t\"github.com/pkg/errors\"\n)\n";
-        let (_, block) = parse_go(source);
-        assert_eq!(block.imports.len(), 3);
-        assert_eq!(block.imports[0].module_path, "fmt");
-        assert_eq!(block.imports[0].group, ImportGroup::Stdlib);
-        assert_eq!(block.imports[1].module_path, "os");
-        assert_eq!(block.imports[1].group, ImportGroup::Stdlib);
-        assert_eq!(block.imports[2].module_path, "github.com/pkg/errors");
-        assert_eq!(block.imports[2].group, ImportGroup::External);
-    }
-
-    #[test]
-    fn parse_go_mixed_imports() {
-        // Single + grouped
-        let source = "package main\n\nimport \"fmt\"\n\nimport (\n\t\"os\"\n\t\"github.com/pkg/errors\"\n)\n";
-        let (_, block) = parse_go(source);
-        assert_eq!(block.imports.len(), 3);
-    }
-
-    #[test]
-    fn classify_go_groups() {
-        assert_eq!(classify_group_go("fmt"), ImportGroup::Stdlib);
-        assert_eq!(classify_group_go("os"), ImportGroup::Stdlib);
-        assert_eq!(classify_group_go("net/http"), ImportGroup::Stdlib);
-        assert_eq!(classify_group_go("encoding/json"), ImportGroup::Stdlib);
-        assert_eq!(
-            classify_group_go("github.com/pkg/errors"),
-            ImportGroup::External
-        );
-        assert_eq!(
-            classify_group_go("golang.org/x/tools"),
-            ImportGroup::External
-        );
-    }
-
-    #[test]
-    fn generate_go_standalone() {
-        let line = generate_go_import_line("fmt", None, false);
-        assert_eq!(line, "import \"fmt\"");
-    }
-
-    #[test]
-    fn generate_go_grouped_spec() {
-        let line = generate_go_import_line("fmt", None, true);
-        assert_eq!(line, "\t\"fmt\"");
-    }
-
-    #[test]
-    fn generate_go_with_alias() {
-        let line = generate_go_import_line("github.com/pkg/errors", Some("errs"), false);
-        assert_eq!(line, "import errs \"github.com/pkg/errors\"");
-    }
 }
