@@ -89,7 +89,10 @@ impl RscopeService {
         let dir = match params.direction.as_deref() {
             Some("callers") => Direction::CallersOnly,
             Some("callees") => Direction::CalleesOnly,
-            _ => Direction::Both,
+            Some("both") | None => Direction::Both,
+            Some(other) => {
+                return format!("rscope error: invalid direction '{other}', expected 'both', 'callers', or 'callees'");
+            }
         };
 
         match self.state.with_graph(|graph| {
@@ -138,9 +141,13 @@ impl RscopeService {
         &self,
         Parameters(params): Parameters<MapParams>,
     ) -> String {
-        let root = params.path
-            .as_deref()
-            .unwrap_or_else(|| self.state.project_root().to_str().unwrap_or("."));
+        let root = match params.path.as_deref() {
+            Some(p) => p,
+            None => match self.state.project_root().to_str() {
+                Some(s) => s,
+                None => return format!("rscope error: project root path is not valid UTF-8"),
+            },
+        };
         let depth = params.depth.unwrap_or(3) as usize;
 
         match tools::map::execute(root, depth) {

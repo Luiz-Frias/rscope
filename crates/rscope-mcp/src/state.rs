@@ -34,9 +34,13 @@ pub struct GraphState {
 
 impl std::fmt::Debug for GraphState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let cached = match self.inner.try_lock() {
+            Ok(entry) => Some(entry.graph.is_some()),
+            Err(_) => None, // Lock held elsewhere — don't block
+        };
         f.debug_struct("GraphState")
             .field("project_root", &self.project_root)
-            .field("cached", &self.inner.lock().ok().map(|e| e.graph.is_some()))
+            .field("cached", &cached)
             .finish()
     }
 }
@@ -93,11 +97,13 @@ impl GraphState {
     }
 
     /// Force-invalidate the cache. Next `with_graph` call will rebuild.
-    pub fn invalidate(&self) {
-        if let Ok(mut entry) = self.inner.lock() {
-            entry.graph = None;
-            entry.created_at = None;
-            log::info!("CallGraph cache invalidated");
-        }
+    pub fn invalidate(&self) -> Result<(), RscopeError> {
+        let mut entry = self.inner.lock().map_err(|e| RscopeError::InvalidRequest {
+            message: format!("graph state lock poisoned: {e}"),
+        })?;
+        entry.graph = None;
+        entry.created_at = None;
+        log::info!("CallGraph cache invalidated");
+        Ok(())
     }
 }

@@ -26,7 +26,32 @@ pub fn resolve_target_file(
     file: Option<&str>,
 ) -> Result<PathBuf, rscope_core::error::RscopeError> {
     match file {
-        Some(f) => Ok(Path::new(f).to_path_buf()),
+        Some(f) => {
+            let p = Path::new(f);
+            if !p.exists() {
+                return Err(rscope_core::error::RscopeError::FileNotFound {
+                    path: f.to_string(),
+                });
+            }
+            let canon = std::fs::canonicalize(p).map_err(|e| {
+                rscope_core::error::RscopeError::IoError {
+                    path: f.to_string(),
+                    message: e.to_string(),
+                }
+            })?;
+            let root_canon = std::fs::canonicalize(graph.project_root())
+                .unwrap_or_else(|_| graph.project_root().to_path_buf());
+            if !canon.starts_with(&root_canon) {
+                return Err(rscope_core::error::RscopeError::InvalidRequest {
+                    message: format!(
+                        "file '{}' is outside project root '{}'",
+                        canon.display(),
+                        root_canon.display()
+                    ),
+                });
+            }
+            Ok(canon)
+        }
         None => graph.find_symbol_file(function).ok_or_else(|| {
             rscope_core::error::RscopeError::SymbolNotFound {
                 name: function.to_string(),
