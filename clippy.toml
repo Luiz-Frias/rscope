@@ -1,0 +1,24 @@
+# =============================================================================
+# CLIPPY CONFIGURATION — rscope (workspace)
+# =============================================================================
+
+cognitive-complexity-threshold = 25
+too-many-lines-threshold = 100
+too-many-arguments-threshold = 10
+max-struct-bools = 8
+pass-by-value-size-limit = 256
+allowed-duplicate-crates = []
+
+doc-valid-idents = [
+  "AST",
+  "API",
+  "CLI",
+  "UTF",
+  "URL",
+  "JSON",
+  "TOML",
+  "YAML",
+  "LLM",
+]
+
+msrv = "1.94.1"

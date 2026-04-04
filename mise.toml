@@ -1,0 +1,34 @@
+# mise.toml — rscope
+# Unified version management + env vars
+
+[env]
+RUST_BACKTRACE = "1"
+CARGO_TERM_COLOR = "always"
+CARGO_INCREMENTAL = "0"
+CLIPPY_FLAGS = "-D warnings -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::allow_attributes -W clippy::await_holding_lock -W clippy::dbg_macro -W clippy::todo -W clippy::unimplemented -D unused_must_use"
+CLIPPY_FLAGS_TEST = "-D warnings -D clippy::allow_attributes_without_reason -W clippy::await_holding_lock -W clippy::dbg_macro"
+RUSTC_WRAPPER = "sccache"
+
+[hooks.enter]
+run = "sccache --start-server 2>/dev/null || true"
+
+[tools]
+rust = "1.94.1"
+just = "latest"
+"github:j178/prek" = "latest"
+sccache = "latest"
+"cargo:bacon" = "latest"
+"cargo:cargo-deny" = "latest"
+"cargo:cargo-nextest" = "latest"
+
+[tasks.check]
+description = "Run quality checks (fmt + clippy + test-unit)"
+run = "just check"
+
+[tasks.test]
+description = "Run all tests"
+run = "just test-all"
+
+[tasks.gate]
+description = "Full pre-commit + pre-push gate"
+run = "just pc-full"

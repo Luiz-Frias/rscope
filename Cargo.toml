@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/Luiz-Frias/rscope"
+rust-version = "1.94.1"
+
+[workspace.dependencies]
+# Core (extracted from aft)
+tree-sitter = "0.26"
+tree-sitter-rust = "0.24"
+tree-sitter-python = "0.25"
+tree-sitter-typescript = "0.23.2"
+tree-sitter-javascript = "0.25"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ignore = "0.4"
+log = "0.4"
+env_logger = "0.11"
+
+# New
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+
+# Workspace internal
+rscope-core = { path = "crates/rscope-core" }
+rscope-format = { path = "crates/rscope-format" }
+
+# Dev
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

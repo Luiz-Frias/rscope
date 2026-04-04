@@ -1,0 +1,19 @@
+# =============================================================================
+# RUSTFMT CONFIGURATION — rscope
+# =============================================================================
+# Stable-only options (no unstable_features)
+
+edition = "2024"
+max_width = 100
+tab_spaces = 4
+hard_tabs = false
+reorder_imports = true
+reorder_modules = true
+fn_params_layout = "Tall"
+match_arm_leading_pipes = "Never"
+match_block_trailing_comma = true
+use_small_heuristics = "Default"
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true
+chain_width = 60

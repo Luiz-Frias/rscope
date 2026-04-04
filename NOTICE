@@ -1,0 +1,16 @@
+rscope includes code extracted from the following project:
+
+  aft (Agent File Tools)
+  https://github.com/cortexkit/aft
+  Copyright (c) cortexkit contributors
+  Licensed under the MIT License
+
+  Files derived from aft:
+  - crates/rscope-core/src/callgraph.rs
+  - crates/rscope-core/src/calls.rs
+  - crates/rscope-core/src/parser.rs
+  - crates/rscope-core/src/imports.rs
+  - crates/rscope-core/src/symbols.rs
+  - crates/rscope-core/src/language.rs
+  - crates/rscope-core/src/error.rs
+  - crates/rscope-core/src/fuzzy_match.rs

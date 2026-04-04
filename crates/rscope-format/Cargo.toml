@@ -1,0 +1,16 @@
+[package]
+name = "rscope-format"
+version = "0.1.0"
+description = "AI-optimized output formatters for rscope"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rscope-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
