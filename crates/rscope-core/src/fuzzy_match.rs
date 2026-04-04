@@ -68,22 +68,22 @@ pub fn find_all_fuzzy(haystack: &str, needle: &str) -> Vec<FuzzyMatch> {
     }
 
     // Pass 4: normalized Unicode + trim
-    let normalized_matches = find_line_matches(
+
+    find_line_matches(
         &haystack_lines,
         &needle_lines,
         &line_byte_offsets,
         haystack,
         |a, b| normalize_unicode(a.trim()) == normalize_unicode(b.trim()),
         4,
-    );
-    normalized_matches
+    )
 }
 
 /// Compute byte offset of each line start in the source string.
 fn compute_line_offsets(source: &str) -> Vec<usize> {
     let mut offsets = vec![0];
     for (i, c) in source.char_indices() {
-        if c == '\n' && i + 1 <= source.len() {
+        if c == '\n' && i < source.len() {
             offsets.push(i + 1);
         }
     }

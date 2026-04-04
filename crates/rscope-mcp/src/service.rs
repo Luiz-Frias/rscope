@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{ServerCapabilities, ServerInfo};
-use rmcp::{schemars, tool, tool_handler, tool_router, ServerHandler};
+use rmcp::{ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 
 use rscope_format::types::Direction;
@@ -80,75 +80,85 @@ impl RscopeService {
 
 #[tool_router]
 impl RscopeService {
-    #[tool(description = "Compute the blast radius of a function: who calls it (callers) and what it calls (callees), transitively. Returns structured text showing callers, callees, signature, and files touched. Use this before refactoring to understand scope of impact.")]
-    async fn blast_radius(
-        &self,
-        Parameters(params): Parameters<BlastRadiusParams>,
-    ) -> String {
+    #[tool(
+        description = "Compute the blast radius of a function: who calls it (callers) and what it calls (callees), transitively. Returns structured text showing callers, callees, signature, and files touched. Use this before refactoring to understand scope of impact."
+    )]
+    async fn blast_radius(&self, Parameters(params): Parameters<BlastRadiusParams>) -> String {
         let depth = params.depth.unwrap_or(3) as usize;
         let dir = match params.direction.as_deref() {
             Some("callers") => Direction::CallersOnly,
             Some("callees") => Direction::CalleesOnly,
             Some("both") | None => Direction::Both,
             Some(other) => {
-                return format!("rscope error: invalid direction '{other}', expected 'both', 'callers', or 'callees'");
-            }
+                return format!(
+                    "rscope error: invalid direction '{other}', expected 'both', 'callers', or 'callees'"
+                );
+            },
         };
 
         // Clone into owned values for the 'static + Send closure
         let function = params.function.clone();
         let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::blast_radius::execute(graph, &function, &target, depth, dir)
-        }).await {
+        match self
+            .state
+            .with_graph(move |graph| {
+                let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
+                tools::blast_radius::execute(graph, &function, &target, depth, dir)
+            })
+            .await
+        {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
 
-    #[tool(description = "Find all callers of a function (reverse lookup). Returns AI-optimized text with callers grouped by file.")]
-    async fn callers(
-        &self,
-        Parameters(params): Parameters<SymbolQueryParams>,
-    ) -> String {
+    #[tool(
+        description = "Find all callers of a function (reverse lookup). Returns AI-optimized text with callers grouped by file."
+    )]
+    async fn callers(&self, Parameters(params): Parameters<SymbolQueryParams>) -> String {
         let depth = params.depth.unwrap_or(1) as usize;
         let function = params.function.clone();
         let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::callers::execute(graph, &function, &target, depth)
-        }).await {
+        match self
+            .state
+            .with_graph(move |graph| {
+                let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
+                tools::callers::execute(graph, &function, &target, depth)
+            })
+            .await
+        {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
 
-    #[tool(description = "Forward call tree: what does this function call? Returns AI-optimized text with recursive call hierarchy.")]
-    async fn calls(
-        &self,
-        Parameters(params): Parameters<SymbolQueryParams>,
-    ) -> String {
+    #[tool(
+        description = "Forward call tree: what does this function call? Returns AI-optimized text with recursive call hierarchy."
+    )]
+    async fn calls(&self, Parameters(params): Parameters<SymbolQueryParams>) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
         let function = params.function.clone();
         let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::calls::execute(graph, &function, &target, depth)
-        }).await {
+        match self
+            .state
+            .with_graph(move |graph| {
+                let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
+                tools::calls::execute(graph, &function, &target, depth)
+            })
+            .await
+        {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
 
-    #[tool(description = "Generate module landscape map showing structural overview with public functions, modules, and cross-module dependency edges.")]
-    fn map(
-        &self,
-        Parameters(params): Parameters<MapParams>,
-    ) -> String {
+    #[tool(
+        description = "Generate module landscape map showing structural overview with public functions, modules, and cross-module dependency edges."
+    )]
+    fn map(&self, Parameters(params): Parameters<MapParams>) -> String {
         let root = match params.path.as_deref() {
             Some(p) => p,
             None => match self.state.project_root().to_str() {
@@ -164,38 +174,44 @@ impl RscopeService {
         }
     }
 
-    #[tool(description = "Impact analysis: enriched callers with signatures, entry point status, call site source lines, and parameter names. More detailed than 'callers'.")]
-    async fn impact(
-        &self,
-        Parameters(params): Parameters<SymbolQueryParams>,
-    ) -> String {
+    #[tool(
+        description = "Impact analysis: enriched callers with signatures, entry point status, call site source lines, and parameter names. More detailed than 'callers'."
+    )]
+    async fn impact(&self, Parameters(params): Parameters<SymbolQueryParams>) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
         let function = params.function.clone();
         let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::impact::execute(graph, &function, &target, depth)
-        }).await {
+        match self
+            .state
+            .with_graph(move |graph| {
+                let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
+                tools::impact::execute(graph, &function, &target, depth)
+            })
+            .await
+        {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
     }
 
-    #[tool(description = "Trace how a variable/expression flows through assignments and function calls across files. Useful for understanding data dependencies.")]
-    async fn trace_data(
-        &self,
-        Parameters(params): Parameters<TraceDataParams>,
-    ) -> String {
+    #[tool(
+        description = "Trace how a variable/expression flows through assignments and function calls across files. Useful for understanding data dependencies."
+    )]
+    async fn trace_data(&self, Parameters(params): Parameters<TraceDataParams>) -> String {
         let depth = params.depth.unwrap_or(5) as usize;
         let function = params.function.clone();
         let expression = params.expression.clone();
         let file = params.file.clone();
 
-        match self.state.with_graph(move |graph| {
-            let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-            tools::trace_data::execute(graph, &function, &expression, &target, depth)
-        }).await {
+        match self
+            .state
+            .with_graph(move |graph| {
+                let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
+                tools::trace_data::execute(graph, &function, &expression, &target, depth)
+            })
+            .await
+        {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }

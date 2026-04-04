@@ -8,7 +8,7 @@ use tree_sitter::Parser;
 
 use crate::error::RscopeError;
 use crate::imports::ImportBlock;
-use crate::parser::{detect_language, grammar_for, LangId};
+use crate::parser::{LangId, detect_language, grammar_for};
 use crate::symbols::SymbolKind;
 
 use super::build::{build_file_data, get_symbol_meta, list_symbols_from_tree};
@@ -16,9 +16,9 @@ use super::resolve::{
     find_index_file, line_col_to_byte, resolve_aliased_import, resolve_module_path,
 };
 use super::types::{
-    CallerEntry, CallerGroup, CallerSite, CallersResult, CallTreeNode, DataFlowHop,
-    EdgeResolution, FileCallData, ImpactCaller, ImpactResult, IndexedCallerSite, ReverseIndex,
-    SharedPath, SharedStr, TraceDataResult, TraceHop, TracePath, TraceToResult,
+    CallTreeNode, CallerEntry, CallerGroup, CallerSite, CallersResult, DataFlowHop, EdgeResolution,
+    FileCallData, ImpactCaller, ImpactResult, IndexedCallerSite, ReverseIndex, SharedPath,
+    SharedStr, TraceDataResult, TraceHop, TracePath, TraceToResult,
 };
 use super::types::{extract_parameters, is_entry_point};
 
@@ -48,8 +48,7 @@ impl CallGraph {
         // Canonicalize the project root so all paths are consistent.
         // Falls back to the raw path if canonicalization fails (e.g., the
         // directory was deleted between construction and use).
-        let project_root =
-            std::fs::canonicalize(&project_root).unwrap_or(project_root);
+        let project_root = std::fs::canonicalize(&project_root).unwrap_or(project_root);
         Self {
             data: HashMap::new(),
             project_root,
@@ -83,15 +82,14 @@ impl CallGraph {
                 let member = parts[1];
 
                 for imp in &import_block.imports {
-                    if imp.namespace_import.as_deref() == Some(namespace) {
-                        if let Some(resolved_path) =
+                    if imp.namespace_import.as_deref() == Some(namespace)
+                        && let Some(resolved_path) =
                             resolve_module_path(caller_dir, &imp.module_path)
-                        {
-                            return EdgeResolution::Resolved {
-                                file: resolved_path,
-                                symbol: member.to_owned(),
-                            };
-                        }
+                    {
+                        return EdgeResolution::Resolved {
+                            file: resolved_path,
+                            symbol: member.to_owned(),
+                        };
                     }
                 }
             }
@@ -100,24 +98,24 @@ impl CallGraph {
         // Check named imports (direct and aliased)
         for imp in &import_block.imports {
             // Direct named import: import { foo } from './utils'
-            if imp.names.iter().any(|name| name == short_name) {
-                if let Some(resolved_path) = resolve_module_path(caller_dir, &imp.module_path) {
-                    // The name in the import is the original name from the source module
-                    return EdgeResolution::Resolved {
-                        file: resolved_path,
-                        symbol: short_name.to_owned(),
-                    };
-                }
+            if imp.names.iter().any(|name| name == short_name)
+                && let Some(resolved_path) = resolve_module_path(caller_dir, &imp.module_path)
+            {
+                // The name in the import is the original name from the source module
+                return EdgeResolution::Resolved {
+                    file: resolved_path,
+                    symbol: short_name.to_owned(),
+                };
             }
 
             // Default import: import foo from './utils'
-            if imp.default_import.as_deref() == Some(short_name) {
-                if let Some(resolved_path) = resolve_module_path(caller_dir, &imp.module_path) {
-                    return EdgeResolution::Resolved {
-                        file: resolved_path,
-                        symbol: "default".to_owned(),
-                    };
-                }
+            if imp.default_import.as_deref() == Some(short_name)
+                && let Some(resolved_path) = resolve_module_path(caller_dir, &imp.module_path)
+            {
+                return EdgeResolution::Resolved {
+                    file: resolved_path,
+                    symbol: "default".to_owned(),
+                };
             }
         }
 
@@ -302,9 +300,9 @@ impl CallGraph {
                                     resolved: false,
                                     children: vec![],
                                 });
-                            }
+                            },
                         }
-                    }
+                    },
                     EdgeResolution::Unresolved { callee_name } => {
                         children.push(CallTreeNode {
                             name: callee_name,
@@ -314,7 +312,7 @@ impl CallGraph {
                             resolved: false,
                             children: vec![],
                         });
-                    }
+                    },
                 }
             }
         }
@@ -335,8 +333,7 @@ impl CallGraph {
     pub fn project_files(&mut self) -> &[PathBuf] {
         if self.project_files.is_none() {
             let project_root = self.project_root.clone();
-            self.project_files =
-                Some(super::resolve::walk_project_files(&project_root).collect());
+            self.project_files = Some(super::resolve::walk_project_files(&project_root).collect());
         }
         self.project_files.as_deref().unwrap_or(&[])
     }
@@ -362,10 +359,10 @@ impl CallGraph {
             if self.data.contains_key(&file) {
                 continue; // Already checked above
             }
-            if let Ok(data) = self.build_file(&file) {
-                if data.symbol_metadata.contains_key(symbol) {
-                    return Some(file);
-                }
+            if let Ok(data) = self.build_file(&file)
+                && data.symbol_metadata.contains_key(symbol)
+            {
+                return Some(file);
             }
         }
 
@@ -419,7 +416,7 @@ impl CallGraph {
                         EdgeResolution::Resolved { file, symbol } => (file, symbol, true),
                         EdgeResolution::Unresolved { callee_name } => {
                             (canon_caller.as_ref().clone(), callee_name, false)
-                        }
+                        },
                     };
 
                     reverse
@@ -613,7 +610,7 @@ impl CallGraph {
                         truncated_paths += 1;
                     }
                     continue;
-                }
+                },
             };
 
             let mut has_new_path = false;
@@ -719,10 +716,10 @@ impl CallGraph {
         // Count distinct entry points
         let mut entry_point_names: HashSet<String> = HashSet::new();
         for p in &paths {
-            if let Some(first) = p.hops.first() {
-                if first.is_entry_point {
-                    entry_point_names.insert(first.symbol.clone());
-                }
+            if let Some(first) = p.hops.first()
+                && first.is_entry_point
+            {
+                entry_point_names.insert(first.symbol.clone());
             }
         }
 
@@ -770,8 +767,8 @@ impl CallGraph {
                 None => {
                     return Err(RscopeError::InvalidRequest {
                         message: "file data missing after build".to_string(),
-                    })
-                }
+                    });
+                },
             };
             let meta = file_data.symbol_metadata.get(symbol);
             let sig = meta.and_then(|m| m.signature.clone());
@@ -901,8 +898,8 @@ impl CallGraph {
                 None => {
                     return Err(RscopeError::InvalidRequest {
                         message: "file data missing after build".to_string(),
-                    })
-                }
+                    });
+                },
             };
             let has_symbol = fd.calls_by_symbol.contains_key(symbol)
                 || fd.exported_symbols.iter().any(|name| name == symbol)
@@ -1025,7 +1022,7 @@ impl CallGraph {
 
     /// Walk an AST subtree looking for assignments and call expressions that
     /// reference tracked names.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn walk_for_data_flow(
         &mut self,
         node: tree_sitter::Node,
@@ -1054,34 +1051,33 @@ impl CallGraph {
                 | "short_var_declaration"
         );
 
-        if is_var_decl {
-            if let Some((new_name, init_text, line, is_approx)) =
+        if is_var_decl
+            && let Some((new_name, init_text, line, is_approx)) =
                 self.extract_assignment_info(node, source, lang, tracked_names)
-            {
-                // The RHS references a tracked name — add assignment hop
-                if !is_approx {
-                    hops.push(DataFlowHop {
-                        file: rel_file.to_string(),
-                        symbol: symbol.to_string(),
-                        variable: new_name.clone(),
-                        line,
-                        flow_type: "assignment".to_string(),
-                        approximate: false,
-                    });
-                    tracked_names.push(new_name);
-                } else {
-                    // Destructuring or pattern — approximate
-                    hops.push(DataFlowHop {
-                        file: rel_file.to_string(),
-                        symbol: symbol.to_string(),
-                        variable: init_text,
-                        line,
-                        flow_type: "assignment".to_string(),
-                        approximate: true,
-                    });
-                    // Don't track further through this branch
-                    return;
-                }
+        {
+            // The RHS references a tracked name — add assignment hop
+            if !is_approx {
+                hops.push(DataFlowHop {
+                    file: rel_file.to_string(),
+                    symbol: symbol.to_string(),
+                    variable: new_name.clone(),
+                    line,
+                    flow_type: "assignment".to_string(),
+                    approximate: false,
+                });
+                tracked_names.push(new_name);
+            } else {
+                // Destructuring or pattern — approximate
+                hops.push(DataFlowHop {
+                    file: rel_file.to_string(),
+                    symbol: symbol.to_string(),
+                    variable: init_text,
+                    line,
+                    flow_type: "assignment".to_string(),
+                    approximate: true,
+                });
+                // Don't track further through this branch
+                return;
             }
         }
 
@@ -1168,7 +1164,7 @@ impl CallGraph {
                     return Some((name_text, value_text, line, false));
                 }
                 None
-            }
+            },
             "assignment_expression" | "augmented_assignment_expression" => {
                 // TS/JS: x = <expr>
                 let left = node.child_by_field_name("left")?;
@@ -1176,11 +1172,11 @@ impl CallGraph {
                 let left_text = node_text(left, source);
                 let right_text = node_text(right, source);
 
-                if tracked_names.iter().any(|t| right_text == *t) {
+                if tracked_names.contains(&right_text) {
                     return Some((left_text, right_text, line, false));
                 }
                 None
-            }
+            },
             "assignment" => {
                 // Python: x = <expr>
                 let left = node.child_by_field_name("left")?;
@@ -1188,11 +1184,11 @@ impl CallGraph {
                 let left_text = node_text(left, source);
                 let right_text = node_text(right, source);
 
-                if tracked_names.iter().any(|t| right_text == *t) {
+                if tracked_names.contains(&right_text) {
                     return Some((left_text, right_text, line, false));
                 }
                 None
-            }
+            },
             "let_declaration" | "short_var_declaration" => {
                 // Rust / Go
                 let left = node
@@ -1204,18 +1200,18 @@ impl CallGraph {
                 let left_text = node_text(left, source);
                 let right_text = node_text(right, source);
 
-                if tracked_names.iter().any(|t| right_text == *t) {
+                if tracked_names.contains(&right_text) {
                     return Some((left_text, right_text, line, false));
                 }
                 None
-            }
+            },
             _ => None,
         }
     }
 
     /// Check if a call expression uses a tracked name as an argument, and if so,
     /// resolve the callee and recurse into its body tracking the parameter name.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn check_call_for_data_flow(
         &mut self,
         node: tree_sitter::Node,
@@ -1279,7 +1275,7 @@ impl CallGraph {
                     continue;
                 }
 
-                if tracked_names.iter().any(|t| arg_text == *t) {
+                if tracked_names.contains(&arg_text) {
                     arg_positions.push((arg_idx, arg_text));
                 }
 
@@ -1343,7 +1339,7 @@ impl CallGraph {
                                 .map(|s| extract_parameters(s, fd.lang))
                                 .unwrap_or_default();
                             (params, fd.lang)
-                        }
+                        },
                         None => return,
                     }
                 };
@@ -1375,7 +1371,7 @@ impl CallGraph {
                         );
                     }
                 }
-            }
+            },
             EdgeResolution::Unresolved { callee_name } => {
                 // Check if it's a same-file call
                 let has_local = self
@@ -1441,7 +1437,7 @@ impl CallGraph {
                         });
                     }
                 }
-            }
+            },
         }
     }
 

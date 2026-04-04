@@ -1,9 +1,9 @@
 #[cfg(test)]
 mod tests {
+    use crate::OutputFormatter;
     use crate::formatter::FormatConfig;
     use crate::text::TextFormatter;
     use crate::types::{BlastRadiusResult, Direction, DisplayNode};
-    use crate::OutputFormatter;
 
     fn sample_blast_radius() -> BlastRadiusResult {
         BlastRadiusResult {
@@ -108,8 +108,8 @@ mod tests {
         let json_output = formatter.format_blast_radius(&result, &config);
 
         // Should be valid JSON
-        let parsed: serde_json::Value = serde_json::from_str(&json_output)
-            .expect("JSON formatter should produce valid JSON");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json_output).expect("JSON formatter should produce valid JSON");
         assert_eq!(parsed["function_name"], "process_data");
         assert_eq!(parsed["files_touched"], 4);
     }

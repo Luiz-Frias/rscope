@@ -2,9 +2,7 @@
 
 use tree_sitter::{Node, Tree};
 
-use super::types::{
-    ImportBlock, ImportGroup, ImportKind, ImportStatement, import_byte_range,
-};
+use super::types::{ImportBlock, ImportGroup, ImportKind, ImportStatement, import_byte_range};
 
 /// Classify a module path into a group for TS/JS/TSX.
 pub fn classify_group_ts(module_path: &str) -> ImportGroup {
@@ -29,10 +27,10 @@ pub(crate) fn parse_ts_imports(source: &str, tree: &Tree) -> ImportBlock {
 
     loop {
         let node = cursor.node();
-        if node.kind() == "import_statement" {
-            if let Some(imp) = parse_single_ts_import(source, &node) {
-                imports.push(imp);
-            }
+        if node.kind() == "import_statement"
+            && let Some(imp) = parse_single_ts_import(source, &node)
+        {
+            imports.push(imp);
         }
         if !cursor.goto_next_sibling() {
             break;
@@ -62,10 +60,10 @@ pub(crate) fn generate_ts_import_line(
     }
 
     // Default import only
-    if names.is_empty() {
-        if let Some(def) = default_import {
-            return format!("import {type_prefix}{def} from '{module_path}';");
-        }
+    if names.is_empty()
+        && let Some(def) = default_import
+    {
+        return format!("import {type_prefix}{def} from '{module_path}';");
     }
 
     // Named imports only
@@ -121,15 +119,15 @@ fn parse_single_ts_import(source: &str, node: &Node) -> Option<ImportStatement> 
                         &mut default_import,
                         &mut namespace_import,
                     );
-                }
+                },
                 // In some grammars, the default import is a direct identifier child
                 "identifier" => {
                     let text = &source[child.byte_range()];
                     if text != "import" && text != "from" && text != "type" {
                         default_import = Some(text.to_string());
                     }
-                }
-                _ => {}
+                },
+                _ => {},
             }
             if !child_cursor.goto_next_sibling() {
                 break;
@@ -175,8 +173,8 @@ fn extract_module_path(source: &str, node: &Node) -> Option<String> {
             // Get the text and strip quotes
             let text = &source[child.byte_range()];
             let stripped = text
-                .trim_start_matches(|c| c == '\'' || c == '"')
-                .trim_end_matches(|c| c == '\'' || c == '"');
+                .trim_start_matches(['\'', '"'])
+                .trim_end_matches(['\'', '"']);
             return Some(stripped.to_string());
         }
         if !cursor.goto_next_sibling() {
@@ -231,16 +229,16 @@ fn extract_import_clause(
                 if text != "type" {
                     *default_import = Some(text.to_string());
                 }
-            }
+            },
             "named_imports" => {
                 // `{ name1, name2 }`
                 extract_named_imports(source, &child, names);
-            }
+            },
             "namespace_import" => {
                 // `* as name`
                 extract_namespace_import(source, &child, namespace_import);
-            }
-            _ => {}
+            },
+            _ => {},
         }
         if !cursor.goto_next_sibling() {
             break;

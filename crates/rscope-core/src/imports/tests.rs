@@ -2,11 +2,9 @@
 
 use tree_sitter::{Parser, Tree};
 
-use crate::parser::{grammar_for, LangId};
+use crate::parser::{LangId, grammar_for};
 
-use super::api::{
-    find_insertion_point, generate_import_line, is_duplicate, parse_imports,
-};
+use super::api::{find_insertion_point, generate_import_line, is_duplicate, parse_imports};
 use super::python::classify_group_py;
 use super::rust::classify_group_rs;
 use super::ts_js::classify_group_ts;
@@ -210,8 +208,7 @@ fn generate_default_import() {
 
 #[test]
 fn generate_type_import() {
-    let line =
-        generate_import_line(LangId::TypeScript, "react", &["FC".to_string()], None, true);
+    let line = generate_import_line(LangId::TypeScript, "react", &["FC".to_string()], None, true);
     assert_eq!(line, "import type { FC } from 'react';");
 }
 

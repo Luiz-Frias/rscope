@@ -2,9 +2,7 @@
 
 use tree_sitter::{Node, Tree};
 
-use super::types::{
-    ImportBlock, ImportGroup, ImportKind, ImportStatement, import_byte_range,
-};
+use super::types::{ImportBlock, ImportGroup, ImportKind, ImportStatement, import_byte_range};
 
 /// Python 3.x standard library module names (top-level modules).
 /// Used for import group classification. Covers the commonly-used modules;
@@ -232,13 +230,13 @@ pub(crate) fn parse_py_imports(source: &str, tree: &Tree) -> ImportBlock {
                 if let Some(imp) = parse_py_import_statement(source, &node) {
                     imports.push(imp);
                 }
-            }
+            },
             "import_from_statement" => {
                 if let Some(imp) = parse_py_import_from_statement(source, &node) {
                     imports.push(imp);
                 }
-            }
-            _ => {}
+            },
+            _ => {},
         }
         if !cursor.goto_next_sibling() {
             break;
@@ -338,12 +336,12 @@ fn parse_py_import_from_statement(source: &str, node: &Node) -> Option<ImportSta
                         // It's an imported name
                         names.push(source[child.byte_range()].to_string());
                     }
-                }
+                },
                 "relative_import" => {
                     // from . import X or from ..module import X
                     module_path = source[child.byte_range()].to_string();
-                }
-                _ => {}
+                },
+                _ => {},
             }
             if !c.goto_next_sibling() {
                 break;

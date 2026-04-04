@@ -17,7 +17,9 @@ pub fn format_callers_text(
     let mut out = String::with_capacity(1024);
 
     out.push_str(&format!("# callers: {symbol}\n"));
-    out.push_str(&format!("# file: {file} | total: {total} | scanned: {scanned} files\n"));
+    out.push_str(&format!(
+        "# file: {file} | total: {total} | scanned: {scanned} files\n"
+    ));
 
     if callers.is_empty() {
         out.push_str("\nNo callers found.\n");
@@ -124,7 +126,11 @@ pub fn format_impact_text(
     } else {
         out.push_str("\n## AFFECTED CALLERS\n");
         for caller in callers {
-            let ep_marker = if caller.is_entry_point { " [entry point]" } else { "" };
+            let ep_marker = if caller.is_entry_point {
+                " [entry point]"
+            } else {
+                ""
+            };
             out.push_str(&format!(
                 "  \u{2514}\u{2500} {} [{}:{}]{ep_marker}\n",
                 caller.symbol, caller.file, caller.line
@@ -169,7 +175,11 @@ pub fn format_trace_data_text(
         out.push_str("\n## DATA FLOW\n");
         for (i, hop) in hops.iter().enumerate() {
             let arrow = if i == 0 { "\u{25b6}" } else { "\u{2192}" };
-            let approx = if hop.approximate { " [approximate]" } else { "" };
+            let approx = if hop.approximate {
+                " [approximate]"
+            } else {
+                ""
+            };
             out.push_str(&format!(
                 "  {arrow} {} = {} [{}:{}] ({}){approx}\n",
                 hop.variable, hop.kind, hop.file, hop.line, hop.symbol

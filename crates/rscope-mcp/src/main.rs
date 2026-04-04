@@ -62,7 +62,10 @@ fn detect_project_root() -> PathBuf {
                 if p.is_dir() {
                     return p;
                 }
-                eprintln!("rscope-mcp: --root path is not a directory: {}", p.display());
+                eprintln!(
+                    "rscope-mcp: --root path is not a directory: {}",
+                    p.display()
+                );
                 std::process::exit(1);
             }
             eprintln!("rscope-mcp: --root requires a path argument");

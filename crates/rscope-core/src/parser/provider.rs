@@ -25,12 +25,18 @@ struct ReExportTarget {
     symbol_name: String,
 }
 
-impl TreeSitterProvider {
-    /// Create a new `TreeSitterProvider` backed by a fresh `FileParser`.
-    pub fn new() -> Self {
+impl Default for TreeSitterProvider {
+    fn default() -> Self {
         Self {
             parser: RefCell::new(FileParser::new()),
         }
+    }
+}
+
+impl TreeSitterProvider {
+    /// Create a new `TreeSitterProvider` backed by a fresh `FileParser`.
+    pub fn new() -> Self {
+        Self::default()
     }
 
     fn resolve_symbol_inner(
@@ -181,21 +187,20 @@ impl TreeSitterProvider {
             if node.kind() == "export_statement"
                 && node.child_by_field_name("source").is_none()
                 && node_contains_token(&source, &node, "default")
+                && let Some(target_name) = default_export_target_name(&source, &node)
             {
-                if let Some(target_name) = default_export_target_name(&source, &node) {
-                    for symbol_match in symbol_matches_in_file(file, symbols, &target_name) {
-                        let key = format!(
-                            "{}:{}:{}:{}:{}:{}",
-                            symbol_match.file,
-                            symbol_match.symbol.name,
-                            symbol_match.symbol.range.start_line,
-                            symbol_match.symbol.range.start_col,
-                            symbol_match.symbol.range.end_line,
-                            symbol_match.symbol.range.end_col
-                        );
-                        if seen.insert(key) {
-                            matches.push(symbol_match);
-                        }
+                for symbol_match in symbol_matches_in_file(file, symbols, &target_name) {
+                    let key = format!(
+                        "{}:{}:{}:{}:{}:{}",
+                        symbol_match.file,
+                        symbol_match.symbol.name,
+                        symbol_match.symbol.range.start_line,
+                        symbol_match.symbol.range.start_col,
+                        symbol_match.symbol.range.end_line,
+                        symbol_match.symbol.range.end_col
+                    );
+                    if seen.insert(key) {
+                        matches.push(symbol_match);
                     }
                 }
             }
@@ -209,10 +214,9 @@ impl TreeSitterProvider {
     }
 
     fn read_parsed_file(&self, file: &Path) -> Result<(String, Tree, LangId), RscopeError> {
-        let source =
-            std::fs::read_to_string(file).map_err(|e| RscopeError::FileNotFound {
-                path: format!("{}: {}", file.display(), e),
-            })?;
+        let source = std::fs::read_to_string(file).map_err(|e| RscopeError::FileNotFound {
+            path: format!("{}: {}", file.display(), e),
+        })?;
         let (tree, lang) = {
             let mut parser = self.parser.borrow_mut();
             parser.parse_cloned(file)?
@@ -221,11 +225,7 @@ impl TreeSitterProvider {
     }
 
     /// Resolve a symbol by name within a file. Returns all matches.
-    pub fn resolve_symbol(
-        &self,
-        file: &Path,
-        name: &str,
-    ) -> Result<Vec<SymbolMatch>, RscopeError> {
+    pub fn resolve_symbol(&self, file: &Path, name: &str) -> Result<Vec<SymbolMatch>, RscopeError> {
         let matches = self.resolve_symbol_inner(file, name, 0, &mut HashSet::new())?;
 
         if matches.is_empty() {
@@ -300,8 +300,8 @@ fn string_content(source: &str, node: &Node) -> Option<String> {
     }
 
     Some(
-        text.trim_start_matches(|c| c == '\'' || c == '"')
-            .trim_end_matches(|c| c == '\'' || c == '"')
+        text.trim_start_matches(['\'', '"'])
+            .trim_end_matches(['\'', '"'])
             .to_string(),
     )
 }
@@ -451,10 +451,10 @@ fn default_export_target_name(source: &str, export_stmt: &Node) -> Option<String
                     if child_cursor.goto_first_child() {
                         loop {
                             let nested = child_cursor.node();
-                            if nested.kind() == "variable_declarator" {
-                                if let Some(name_node) = nested.child_by_field_name("name") {
-                                    return Some(node_text(source, &name_node).to_string());
-                                }
+                            if nested.kind() == "variable_declarator"
+                                && let Some(name_node) = nested.child_by_field_name("name")
+                            {
+                                return Some(node_text(source, &name_node).to_string());
                             }
                             if !child_cursor.goto_next_sibling() {
                                 break;
@@ -462,14 +462,14 @@ fn default_export_target_name(source: &str, export_stmt: &Node) -> Option<String
                         }
                     }
                 }
-            }
+            },
             "identifier" | "type_identifier" => {
                 let text = node_text(source, &child);
                 if text != "export" && text != "default" {
                     return Some(text.to_string());
                 }
-            }
-            _ => {}
+            },
+            _ => {},
         }
 
         if !cursor.goto_next_sibling() {

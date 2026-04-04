@@ -71,7 +71,7 @@ pub(super) fn extract_ts_symbols(
                 "type_alias.def" => type_alias_def_node = Some(cap.node),
                 "var.name" => var_name_node = Some(cap.node),
                 "var.def" => var_def_node = Some(cap.node),
-                _ => {}
+                _ => {},
             }
         }
 
@@ -241,7 +241,7 @@ pub(super) fn extract_js_symbols(
                 "method.class_name" => method_class_name_node = Some(cap.node),
                 "method.name" => method_name_node = Some(cap.node),
                 "method.def" => method_def_node = Some(cap.node),
-                _ => {}
+                _ => {},
             }
         }
 

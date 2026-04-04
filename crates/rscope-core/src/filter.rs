@@ -35,9 +35,20 @@ fn is_external_qualified(name: &str) -> bool {
     let first = name.split("::").next().unwrap_or(name);
     matches!(
         first,
-        "std" | "core" | "alloc" | "serde" | "serde_json" | "serde_yaml"
-            | "tokio" | "thread" | "Stdio" | "Command" | "Path"
-            | "PathBuf" | "OsStr" | "OsString"
+        "std"
+            | "core"
+            | "alloc"
+            | "serde"
+            | "serde_json"
+            | "serde_yaml"
+            | "tokio"
+            | "thread"
+            | "Stdio"
+            | "Command"
+            | "Path"
+            | "PathBuf"
+            | "OsStr"
+            | "OsString"
     )
 }
 
@@ -45,25 +56,46 @@ fn is_external_qualified(name: &str) -> bool {
 fn is_enum_variant_or_constructor(name: &str) -> bool {
     // Enum variants are PascalCase single words: Some, None, Ok, Err
     // Type::method patterns: HashMap::new, Vec::with_capacity
-    if let Some(first_char) = name.chars().next() {
-        if first_char.is_uppercase() && !name.contains("::") {
-            return matches!(
-                name,
-                "Some" | "None" | "Ok" | "Err" | "String" | "Vec" | "Box"
-            );
-        }
+    if let Some(first_char) = name.chars().next()
+        && first_char.is_uppercase()
+        && !name.contains("::")
+    {
+        return matches!(
+            name,
+            "Some" | "None" | "Ok" | "Err" | "String" | "Vec" | "Box"
+        );
     }
 
     // Qualified Type::method where Type is a stdlib/common container
     if let Some((type_part, _method)) = name.split_once("::") {
         return matches!(
             type_part,
-            "HashMap" | "HashSet" | "BTreeMap" | "BTreeSet"
-                | "Vec" | "VecDeque" | "String" | "Box" | "Rc" | "Arc"
-                | "Path" | "PathBuf" | "OsStr" | "OsString"
-                | "File" | "Stdio" | "Command" | "Duration" | "Instant"
-                | "Mutex" | "RwLock" | "Cow" | "Cell" | "RefCell"
-                | "Option" | "Result"
+            "HashMap"
+                | "HashSet"
+                | "BTreeMap"
+                | "BTreeSet"
+                | "Vec"
+                | "VecDeque"
+                | "String"
+                | "Box"
+                | "Rc"
+                | "Arc"
+                | "Path"
+                | "PathBuf"
+                | "OsStr"
+                | "OsString"
+                | "File"
+                | "Stdio"
+                | "Command"
+                | "Duration"
+                | "Instant"
+                | "Mutex"
+                | "RwLock"
+                | "Cow"
+                | "Cell"
+                | "RefCell"
+                | "Option"
+                | "Result"
         );
     }
 

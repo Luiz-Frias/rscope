@@ -11,7 +11,7 @@ pub fn call_node_kinds(lang: LangId) -> Vec<&'static str> {
     match lang {
         LangId::TypeScript | LangId::Tsx | LangId::JavaScript => {
             vec!["call_expression"]
-        }
+        },
         LangId::Python => vec!["call"],
         LangId::Rust => vec!["call_expression", "macro_invocation"],
     }
@@ -36,10 +36,12 @@ pub fn walk_for_calls(
         return;
     }
 
-    if call_kinds.contains(&node.kind()) && node_start >= byte_start && node_end <= byte_end {
-        if let Some(name) = extract_callee_name(&node, source) {
-            results.push((name, node.start_position().row as u32 + 1));
-        }
+    if call_kinds.contains(&node.kind())
+        && node_start >= byte_start
+        && node_end <= byte_end
+        && let Some(name) = extract_callee_name(&node, source)
+    {
+        results.push((name, node.start_position().row as u32 + 1));
     }
 
     // Recurse into children
@@ -90,7 +92,7 @@ pub fn extract_callee_name(node: &tree_sitter::Node, source: &str) -> Option<Str
         "member_expression" | "field_expression" | "attribute" => {
             // Last child that's a property_identifier, field_identifier, or identifier
             extract_last_segment(&func_node, source)
-        }
+        },
         _ => {
             // Fallback: use the full text
             let text = &source[func_node.byte_range()];
@@ -100,7 +102,7 @@ pub fn extract_callee_name(node: &tree_sitter::Node, source: &str) -> Option<Str
             } else {
                 Some(text.trim().to_string())
             }
-        }
+        },
     }
 }
 
@@ -134,8 +136,8 @@ pub fn extract_last_segment(node: &tree_sitter::Node, source: &str) -> Option<St
             match child.kind() {
                 "property_identifier" | "field_identifier" | "identifier" => {
                     return Some(source[child.byte_range()].to_string());
-                }
-                _ => {}
+                },
+                _ => {},
             }
         }
     }
@@ -210,13 +212,15 @@ fn collect_calls_full(
         return;
     }
 
-    if call_kinds.contains(&node.kind()) && node_start >= byte_start && node_end <= byte_end {
-        if let (Some(full), Some(short)) = (
+    if call_kinds.contains(&node.kind())
+        && node_start >= byte_start
+        && node_end <= byte_end
+        && let (Some(full), Some(short)) = (
             extract_full_callee(&node, source),
             extract_callee_name(&node, source),
-        ) {
-            results.push((full, short, node.start_position().row as u32 + 1));
-        }
+        )
+    {
+        results.push((full, short, node.start_position().row as u32 + 1));
     }
 
     let mut cursor = node.walk();

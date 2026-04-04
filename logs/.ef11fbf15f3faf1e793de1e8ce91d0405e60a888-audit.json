@@ -1,0 +1,15 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 14
+    },
+    "auditLog": "/Users/luizfrias/CursorAI/rscope/logs/.ef11fbf15f3faf1e793de1e8ce91d0405e60a888-audit.json",
+    "files": [
+        {
+            "date": 1775340642968,
+            "name": "/Users/luizfrias/CursorAI/rscope/logs/mcp-puppeteer-2026-04-04.log",
+            "hash": "daa46fdf7224bd8cc1ab240ca268eaeb378ae00f72bd1ebf0e0ae02ba4dfef95"
+        }
+    ],
+    "hashType": "sha256"
+}

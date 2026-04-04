@@ -3,9 +3,7 @@
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Node, Query, QueryCursor};
 
-use super::helpers::{
-    dedup_symbols, extract_signature, node_range_with_decorators, node_text,
-};
+use super::helpers::{dedup_symbols, extract_signature, node_range_with_decorators, node_text};
 use super::lang::LangId;
 use crate::error::RscopeError;
 use crate::symbols::{Symbol, SymbolKind};
@@ -89,7 +87,7 @@ pub(super) fn extract_rs_symbols(
                 "trait.name" => trait_name_node = Some(cap.node),
                 "trait.def" => trait_def_node = Some(cap.node),
                 "impl.def" => impl_def_node = Some(cap.node),
-                _ => {}
+                _ => {},
             }
         }
 
@@ -191,28 +189,26 @@ pub(super) fn extract_rs_symbols(
                         if fn_cursor.goto_first_child() {
                             loop {
                                 let fn_node = fn_cursor.node();
-                                if fn_node.kind() == "function_item" {
-                                    if let Some(name_node) = fn_node.child_by_field_name("name") {
-                                        symbols.push(Symbol {
-                                            name: node_text(source, &name_node).to_string(),
-                                            kind: SymbolKind::Method,
-                                            range: node_range_with_decorators(
-                                                &fn_node, source, lang,
-                                            ),
-                                            signature: Some(extract_signature(source, &fn_node)),
-                                            scope_chain: if scope_name.is_empty() {
-                                                vec![]
-                                            } else {
-                                                vec![scope_name.clone()]
-                                            },
-                                            exported: is_pub(&fn_node),
-                                            parent: if parent_name.is_empty() {
-                                                None
-                                            } else {
-                                                Some(parent_name.clone())
-                                            },
-                                        });
-                                    }
+                                if fn_node.kind() == "function_item"
+                                    && let Some(name_node) = fn_node.child_by_field_name("name")
+                                {
+                                    symbols.push(Symbol {
+                                        name: node_text(source, &name_node).to_string(),
+                                        kind: SymbolKind::Method,
+                                        range: node_range_with_decorators(&fn_node, source, lang),
+                                        signature: Some(extract_signature(source, &fn_node)),
+                                        scope_chain: if scope_name.is_empty() {
+                                            vec![]
+                                        } else {
+                                            vec![scope_name.clone()]
+                                        },
+                                        exported: is_pub(&fn_node),
+                                        parent: if parent_name.is_empty() {
+                                            None
+                                        } else {
+                                            Some(parent_name.clone())
+                                        },
+                                    });
                                 }
                                 if !fn_cursor.goto_next_sibling() {
                                     break;

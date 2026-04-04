@@ -3,9 +3,7 @@
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Node, Query, QueryCursor};
 
-use super::helpers::{
-    dedup_symbols, extract_signature, node_range_with_decorators, node_text,
-};
+use super::helpers::{dedup_symbols, extract_signature, node_range_with_decorators, node_text};
 use super::lang::LangId;
 use crate::error::RscopeError;
 use crate::symbols::{Symbol, SymbolKind};
@@ -16,10 +14,10 @@ fn py_scope_chain(node: &Node, source: &str) -> Vec<String> {
     let mut chain = Vec::new();
     let mut current = node.parent();
     while let Some(parent) = current {
-        if parent.kind() == "class_definition" {
-            if let Some(name_node) = parent.child_by_field_name("name") {
-                chain.push(node_text(source, &name_node).to_string());
-            }
+        if parent.kind() == "class_definition"
+            && let Some(name_node) = parent.child_by_field_name("name")
+        {
+            chain.push(node_text(source, &name_node).to_string());
         }
         current = parent.parent();
     }
@@ -61,7 +59,7 @@ pub(super) fn extract_py_symbols(
                 match name {
                     "dec.def" => dec_def_node = Some(cap.node),
                     "dec.decorator" => dec_decorator_node = Some(cap.node),
-                    _ => {}
+                    _ => {},
                 }
             }
 
@@ -103,7 +101,7 @@ pub(super) fn extract_py_symbols(
                 "fn.def" => fn_def_node = Some(cap.node),
                 "class.name" => class_name_node = Some(cap.node),
                 "class.def" => class_def_node = Some(cap.node),
-                _ => {}
+                _ => {},
             }
         }
 

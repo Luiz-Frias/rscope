@@ -144,7 +144,10 @@ fn render_landscape_entry(out: &mut String, entry: &LandscapeEntry, prefix: &str
         } else {
             format!(" \u{2014} {}", entry.symbols.join(", "))
         };
-        out.push_str(&format!("{prefix}{connector}{}{syms}{hotspot}\n", entry.path));
+        out.push_str(&format!(
+            "{prefix}{connector}{}{syms}{hotspot}\n",
+            entry.path
+        ));
     }
 
     let child_prefix = if prefix.is_empty() {
@@ -170,9 +173,7 @@ fn truncate_to_budget(out: &mut String, budget: usize) {
         let byte_limit = budget * 4;
         if byte_limit < out.len() {
             // Find a clean line boundary
-            let truncate_at = out[..byte_limit]
-                .rfind('\n')
-                .unwrap_or(byte_limit);
+            let truncate_at = out[..byte_limit].rfind('\n').unwrap_or(byte_limit);
             out.truncate(truncate_at);
             out.push_str("\n\n# truncated: true | budget: ");
             out.push_str(&budget.to_string());

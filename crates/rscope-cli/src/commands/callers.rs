@@ -33,7 +33,7 @@ pub fn run(
                 eprintln!("error: symbol '{function}' not found in project");
                 eprintln!("  hint: use --file to specify the source file");
                 return;
-            }
+            },
         },
     };
 
@@ -44,7 +44,7 @@ pub fn run(
             Err(e) => {
                 eprintln!("error: {e}");
                 return;
-            }
+            },
         }
     } else {
         // Flat: direct call sites grouped by file
@@ -53,14 +53,15 @@ pub fn run(
             Err(e) => {
                 eprintln!("error: {e}");
                 return;
-            }
+            },
         }
     };
 
-    let signature = graph
-        .build_file(&target_file)
-        .ok()
-        .and_then(|data| data.symbol_metadata.get(function).and_then(|m| m.signature.clone()));
+    let signature = graph.build_file(&target_file).ok().and_then(|data| {
+        data.symbol_metadata
+            .get(function)
+            .and_then(|m| m.signature.clone())
+    });
 
     let mut files_set = std::collections::HashSet::new();
     files_set.insert(target_file.display().to_string());
@@ -115,7 +116,10 @@ fn insert_path(
     }
     let hop = &hops[idx];
 
-    if let Some(node) = nodes.iter_mut().find(|n| n.name == hop.symbol && n.file == hop.file) {
+    if let Some(node) = nodes
+        .iter_mut()
+        .find(|n| n.name == hop.symbol && n.file == hop.file)
+    {
         insert_path(&mut node.children, hops, idx + 1);
     } else {
         let mut node = DisplayNode {

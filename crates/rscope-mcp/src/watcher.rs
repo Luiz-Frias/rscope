@@ -41,7 +41,7 @@ pub fn spawn(state: Arc<GraphState>) {
         Err(e) => {
             log::warn!("file watcher failed to start: {e}");
             return;
-        }
+        },
     };
 
     if let Err(e) = watcher.watch(&root, RecursiveMode::Recursive) {
