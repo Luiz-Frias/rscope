@@ -13,17 +13,19 @@ use std::sync::Arc;
 
 use rmcp::ServiceExt;
 
+use rscope_core::context;
+
 use service::RscopeService;
 use state::GraphState;
 
 fn main() {
     env_logger::init();
 
-    let project_root = detect_project_root();
+    let default_root = resolve_default_root();
 
-    log::info!("rscope-mcp starting, root={}", project_root.display());
+    log::info!("rscope-mcp starting, root={}", default_root.display());
 
-    let state = Arc::new(GraphState::new(project_root));
+    let state = Arc::new(GraphState::new(default_root));
     let service = RscopeService::new(Arc::clone(&state));
 
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -51,16 +53,33 @@ fn main() {
     });
 }
 
-/// Detect project root via CLI args, env var, or CWD walk-up.
-fn detect_project_root() -> PathBuf {
-    // 1. CLI arg: --root <path>
+/// Resolve the default project root at server startup.
+///
+/// Uses `context::resolve_context` with an explicit root from CLI args,
+/// falling back to the standard context resolution chain (.env, .rscope.toml
+/// walk-up, CWD). Never uses .git or Cargo.toml detection.
+fn resolve_default_root() -> PathBuf {
+    // Parse --root <path> from CLI args
+    let explicit_root = parse_root_arg();
+
+    match context::resolve_context(explicit_root.as_deref(), None) {
+        Ok(ctx) => ctx.root,
+        Err(e) => {
+            eprintln!("rscope-mcp: failed to resolve project root: {e}");
+            std::process::exit(1);
+        },
+    }
+}
+
+/// Parse `--root <path>` from CLI arguments.
+fn parse_root_arg() -> Option<PathBuf> {
     let args: Vec<String> = std::env::args().collect();
     for (i, arg) in args.iter().enumerate() {
         if arg == "--root" {
             if let Some(path) = args.get(i + 1) {
                 let p = PathBuf::from(path);
                 if p.is_dir() {
-                    return p;
+                    return Some(p);
                 }
                 eprintln!(
                     "rscope-mcp: --root path is not a directory: {}",
@@ -72,31 +91,5 @@ fn detect_project_root() -> PathBuf {
             std::process::exit(1);
         }
     }
-
-    // 2. Env var
-    if let Ok(root) = std::env::var("RSCOPE_PROJECT_ROOT") {
-        let p = PathBuf::from(&root);
-        if p.is_dir() {
-            return p;
-        }
-        eprintln!("rscope-mcp: RSCOPE_PROJECT_ROOT is not a directory: {root}");
-        std::process::exit(1);
-    }
-
-    // 3. CWD walk-up
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut dir = cwd.as_path();
-        loop {
-            if dir.join(".git").exists() || dir.join("Cargo.toml").exists() {
-                return dir.to_path_buf();
-            }
-            match dir.parent() {
-                Some(parent) => dir = parent,
-                None => break,
-            }
-        }
-        return cwd;
-    }
-
-    PathBuf::from(".")
+    None
 }
