@@ -61,7 +61,7 @@ pub fn spawn(state: Arc<GraphState>) {
             while rx.try_recv().is_ok() {}
 
             log::info!("source files changed, invalidating graph cache");
-            if let Err(e) = state.invalidate().await {
+            if let Err(e) = state.invalidate_default().await {
                 log::error!("failed to invalidate graph: {e}");
             }
         }
