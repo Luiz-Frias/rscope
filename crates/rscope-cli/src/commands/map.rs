@@ -41,9 +41,13 @@ pub fn run(
     format: Format,
     budget: Option<usize>,
 ) {
-    let map_root = path.unwrap_or(project_root);
+    let map_root = match path {
+        Some(p) if p.is_absolute() => p.to_path_buf(),
+        Some(p) => project_root.join(p),
+        None => project_root.to_path_buf(),
+    };
 
-    let scan = match landscape::build_landscape(map_root, depth) {
+    let scan = match landscape::build_landscape(&map_root, depth) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("error: {e}");
