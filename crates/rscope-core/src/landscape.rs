@@ -73,7 +73,11 @@ pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, R
                 let from_mod = module_name(root, &file_path);
                 for imp in &block.imports {
                     let to_mod = first_segment(&imp.module_path);
-                    if !from_mod.is_empty() && !to_mod.is_empty() && to_mod != from_mod {
+                    if !from_mod.is_empty()
+                        && !to_mod.is_empty()
+                        && to_mod != from_mod
+                        && !is_external_edge(&to_mod)
+                    {
                         import_edges.push((from_mod.clone(), to_mod));
                     }
                 }
@@ -245,6 +249,34 @@ fn first_segment(import_path: &str) -> String {
         .next()
         .unwrap_or(import_path)
         .to_string()
+}
+
+/// Returns true if an edge target is external (stdlib, common crates, Rust keywords).
+/// These are filtered from cross-module edges since they're not intra-project dependencies.
+fn is_external_edge(module_name: &str) -> bool {
+    matches!(
+        module_name,
+        // Rust stdlib
+        "std" | "core" | "alloc"
+        // Rust module keywords
+        | "crate" | "self" | "super"
+        // Common external crates
+        | "serde" | "serde_json" | "serde_yaml" | "toml"
+        | "tokio" | "async_trait" | "futures"
+        | "clap" | "log" | "env_logger" | "tracing"
+        | "thiserror" | "anyhow"
+        | "chrono" | "uuid" | "rand" | "regex"
+        | "reqwest" | "hyper" | "axum" | "tower"
+        | "sqlx" | "diesel"
+        // Python stdlib (common)
+        | "os" | "sys" | "json" | "re" | "math" | "time" | "datetime"
+        | "pathlib" | "subprocess" | "typing" | "collections" | "functools"
+        | "hashlib" | "sqlite3" | "csv" | "gzip" | "shutil" | "tempfile"
+        | "argparse" | "dataclasses" | "statistics" | "mmap" | "io"
+        | "matplotlib" | "numpy" | "pandas"
+        // TS/JS
+        | "react" | "next" | "express" | "node" | "fs" | "path" | "http"
+    )
 }
 
 /// Count the total number of public functions contained in the given landscape entries and their descendants.
