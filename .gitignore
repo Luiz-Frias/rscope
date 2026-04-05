@@ -34,7 +34,7 @@ Thumbs.db
 
 # Claude Code worktrees
 .claude/worktrees/
-.claude/plans/
+.claude/
 
 # Coverage / profiling
 *.profraw
@@ -50,5 +50,6 @@ __pycache__/
 
 # Misc
 *.log
+logs/
 *.bak
 *.tmp
