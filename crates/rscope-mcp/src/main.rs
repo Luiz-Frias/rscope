@@ -19,11 +19,16 @@ use state::GraphState;
 fn main() {
     env_logger::init();
 
-    let project_root = detect_project_root();
+    let explicit_root = parse_root_arg();
+    let ctx =
+        rscope_core::context::resolve_context(explicit_root.as_deref(), None).unwrap_or_else(|e| {
+            eprintln!("rscope-mcp: failed to resolve project root: {e}");
+            std::process::exit(1);
+        });
 
-    log::info!("rscope-mcp starting, root={}", project_root.display());
+    log::info!("rscope-mcp starting, root={}", ctx.root.display());
 
-    let state = Arc::new(GraphState::new(project_root));
+    let state = Arc::new(GraphState::new(ctx.root));
     let service = RscopeService::new(Arc::clone(&state));
 
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -51,52 +56,17 @@ fn main() {
     });
 }
 
-/// Detect project root via CLI args, env var, or CWD walk-up.
-fn detect_project_root() -> PathBuf {
-    // 1. CLI arg: --root <path>
+/// Parse --root <path> from CLI args.
+fn parse_root_arg() -> Option<PathBuf> {
     let args: Vec<String> = std::env::args().collect();
     for (i, arg) in args.iter().enumerate() {
         if arg == "--root" {
             if let Some(path) = args.get(i + 1) {
-                let p = PathBuf::from(path);
-                if p.is_dir() {
-                    return p;
-                }
-                eprintln!(
-                    "rscope-mcp: --root path is not a directory: {}",
-                    p.display()
-                );
-                std::process::exit(1);
+                return Some(PathBuf::from(path));
             }
             eprintln!("rscope-mcp: --root requires a path argument");
             std::process::exit(1);
         }
     }
-
-    // 2. Env var
-    if let Ok(root) = std::env::var("RSCOPE_PROJECT_ROOT") {
-        let p = PathBuf::from(&root);
-        if p.is_dir() {
-            return p;
-        }
-        eprintln!("rscope-mcp: RSCOPE_PROJECT_ROOT is not a directory: {root}");
-        std::process::exit(1);
-    }
-
-    // 3. CWD walk-up
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut dir = cwd.as_path();
-        loop {
-            if dir.join(".git").exists() || dir.join("Cargo.toml").exists() {
-                return dir.to_path_buf();
-            }
-            match dir.parent() {
-                Some(parent) => dir = parent,
-                None => break,
-            }
-        }
-        return cwd;
-    }
-
-    PathBuf::from(".")
+    None
 }

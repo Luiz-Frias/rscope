@@ -7,20 +7,21 @@ mod project;
 use clap::Parser;
 
 use cli::{Cli, Command};
-use project::detect_project_root;
+use project::resolve_project_context;
 
 fn main() {
     env_logger::init();
 
     let args = Cli::parse();
 
-    let project_root = match detect_project_root(args.root.as_deref()) {
-        Ok(root) => root,
+    let ctx = match resolve_project_context(args.root.as_deref()) {
+        Ok(ctx) => ctx,
         Err(e) => {
             eprintln!("error: {e}");
             std::process::exit(1);
         },
     };
+    let project_root = ctx.root;
 
     match &args.command {
         Command::BlastRadius {
