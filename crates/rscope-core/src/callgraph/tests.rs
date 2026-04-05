@@ -436,7 +436,26 @@ export function funcB() {
             .output()
             .unwrap();
 
+        // Isolate from parent git context so the ignore crate's WalkBuilder
+        // only sees this temp dir's .gitignore, not the enclosing repo's.
+        // SAFETY: test-only, single-threaded access to env var.
+        let prev_ceiling = std::env::var("GIT_CEILING_DIRECTORIES").ok();
+        unsafe {
+            std::env::set_var(
+                "GIT_CEILING_DIRECTORIES",
+                dir.path().parent().unwrap_or(dir.path()),
+            );
+        }
+
         let files: Vec<PathBuf> = walk_project_files(dir.path()).collect();
+
+        // Restore
+        unsafe {
+            match prev_ceiling {
+                Some(v) => std::env::set_var("GIT_CEILING_DIRECTORIES", v),
+                None => std::env::remove_var("GIT_CEILING_DIRECTORIES"),
+            }
+        }
         let file_names: Vec<String> = files
             .iter()
             .map(|f| f.file_name().unwrap().to_string_lossy().to_string())

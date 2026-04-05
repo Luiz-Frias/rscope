@@ -142,7 +142,7 @@ repos:
 
       - id: cargo-nextest-unit
         name: cargo nextest (unit)
-        entry: bash -c 'RUSTUP_TOOLCHAIN=1.94.1 cargo nextest run --workspace --lib --all-features -E "not test(callgraph_walker_excludes_gitignored)"'
+        entry: env RUSTUP_TOOLCHAIN=1.94.1 cargo nextest run --workspace --lib --all-features
         language: system
         stages: [pre-commit]
         files: \.(rs|toml)$
