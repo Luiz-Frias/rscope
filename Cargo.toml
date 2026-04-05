@@ -32,8 +32,8 @@ toml = "0.8"
 dotenvy = "0.15"
 
 # Workspace internal
-rscope-core = { path = "crates/rscope-core" }
-rscope-format = { path = "crates/rscope-format" }
+rscope-core = { version = "0.2.1", path = "crates/rscope-core" }
+rscope-format = { version = "0.2.1", path = "crates/rscope-format" }
 
 # Dev
 tempfile = "3"
