@@ -11,7 +11,7 @@ use clap::{Parser, Subcommand, ValueEnum};
     version
 )]
 pub struct Cli {
-    /// Project root (auto-detected via .rscope.toml or .env if omitted).
+    /// Project root (auto-detected via .git if omitted).
     #[arg(long, global = true)]
     pub root: Option<PathBuf>,
 

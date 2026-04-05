@@ -7,24 +7,20 @@ mod project;
 use clap::Parser;
 
 use cli::{Cli, Command};
-use project::resolve_project_context;
+use project::detect_project_root;
 
 fn main() {
     env_logger::init();
 
     let args = Cli::parse();
 
-    let ctx = match resolve_project_context(args.root.as_deref()) {
-        Ok(ctx) => ctx,
+    let project_root = match detect_project_root(args.root.as_deref()) {
+        Ok(root) => root,
         Err(e) => {
             eprintln!("error: {e}");
             std::process::exit(1);
         },
     };
-
-    if let Some(ref config) = ctx.config {
-        log::debug!("loaded .rscope.toml config: {config:?}");
-    }
 
     match &args.command {
         Command::BlastRadius {
@@ -34,7 +30,7 @@ fn main() {
             direction,
         } => {
             commands::blast_radius::run(
-                &ctx.root,
+                &project_root,
                 function,
                 file.as_deref(),
                 *depth,
@@ -44,7 +40,13 @@ fn main() {
             );
         },
         Command::Map { path, depth } => {
-            commands::map::run(&ctx.root, path.as_deref(), *depth, args.format, args.budget);
+            commands::map::run(
+                &project_root,
+                path.as_deref(),
+                *depth,
+                args.format,
+                args.budget,
+            );
         },
         Command::Callers {
             function,
@@ -53,7 +55,7 @@ fn main() {
             tree,
         } => {
             commands::callers::run(
-                &ctx.root,
+                &project_root,
                 function,
                 file.as_deref(),
                 *depth,
@@ -68,7 +70,7 @@ fn main() {
             depth,
         } => {
             commands::calls::run(
-                &ctx.root,
+                &project_root,
                 function,
                 file.as_deref(),
                 *depth,
