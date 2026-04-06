@@ -35,9 +35,20 @@ fn is_external_qualified(name: &str) -> bool {
     let first = name.split("::").next().unwrap_or(name);
     matches!(
         first,
-        "std" | "core" | "alloc" | "serde" | "serde_json" | "serde_yaml"
-            | "tokio" | "thread" | "Stdio" | "Command" | "Path"
-            | "PathBuf" | "OsStr" | "OsString"
+        "std"
+            | "core"
+            | "alloc"
+            | "serde"
+            | "serde_json"
+            | "serde_yaml"
+            | "tokio"
+            | "thread"
+            | "Stdio"
+            | "Command"
+            | "Path"
+            | "PathBuf"
+            | "OsStr"
+            | "OsString"
     )
 }
 
@@ -45,25 +56,46 @@ fn is_external_qualified(name: &str) -> bool {
 fn is_enum_variant_or_constructor(name: &str) -> bool {
     // Enum variants are PascalCase single words: Some, None, Ok, Err
     // Type::method patterns: HashMap::new, Vec::with_capacity
-    if let Some(first_char) = name.chars().next() {
-        if first_char.is_uppercase() && !name.contains("::") {
-            return matches!(
-                name,
-                "Some" | "None" | "Ok" | "Err" | "String" | "Vec" | "Box"
-            );
-        }
+    if let Some(first_char) = name.chars().next()
+        && first_char.is_uppercase()
+        && !name.contains("::")
+    {
+        return matches!(
+            name,
+            "Some" | "None" | "Ok" | "Err" | "String" | "Vec" | "Box"
+        );
     }
 
     // Qualified Type::method where Type is a stdlib/common container
     if let Some((type_part, _method)) = name.split_once("::") {
         return matches!(
             type_part,
-            "HashMap" | "HashSet" | "BTreeMap" | "BTreeSet"
-                | "Vec" | "VecDeque" | "String" | "Box" | "Rc" | "Arc"
-                | "Path" | "PathBuf" | "OsStr" | "OsString"
-                | "File" | "Stdio" | "Command" | "Duration" | "Instant"
-                | "Mutex" | "RwLock" | "Cow" | "Cell" | "RefCell"
-                | "Option" | "Result"
+            "HashMap"
+                | "HashSet"
+                | "BTreeMap"
+                | "BTreeSet"
+                | "Vec"
+                | "VecDeque"
+                | "String"
+                | "Box"
+                | "Rc"
+                | "Arc"
+                | "Path"
+                | "PathBuf"
+                | "OsStr"
+                | "OsString"
+                | "File"
+                | "Stdio"
+                | "Command"
+                | "Duration"
+                | "Instant"
+                | "Mutex"
+                | "RwLock"
+                | "Cow"
+                | "Cell"
+                | "RefCell"
+                | "Option"
+                | "Result"
         );
     }
 
@@ -184,5 +216,107 @@ mod tests {
         assert!(!is_noise_callee("load_chunk_provenance_map"));
         assert!(!is_noise_callee("search_output_to_run"));
         assert!(!is_noise_callee("collect_batch_results"));
+    }
+
+    // --- Additional tests for changed logic in is_enum_variant_or_constructor ---
+
+    #[test]
+    fn filters_all_listed_enum_variants() {
+        // All variants in the match list must be filtered
+        for name in &["Some", "None", "Ok", "Err", "String", "Vec", "Box"] {
+            assert!(
+                is_noise_callee(name),
+                "{name} should be filtered as enum variant/constructor"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_unknown_uppercase_single_word() {
+        // PascalCase single word NOT in the match list should pass through
+        assert!(!is_noise_callee("MyStruct"));
+        assert!(!is_noise_callee("AppError"));
+        assert!(!is_noise_callee("UserConfig"));
+    }
+
+    #[test]
+    fn keeps_lowercase_words() {
+        // Lowercase words that happen to match PascalCase guard should not match
+        assert!(!is_noise_callee("some_fn"));
+        assert!(!is_noise_callee("none_of_these"));
+    }
+
+    #[test]
+    fn filters_all_listed_type_constructors() {
+        let qualified = [
+            "HashMap::new",
+            "HashSet::new",
+            "BTreeMap::new",
+            "BTreeSet::new",
+            "Vec::new",
+            "VecDeque::new",
+            "String::new",
+            "Box::new",
+            "Rc::new",
+            "Arc::new",
+            "Path::new",
+            "PathBuf::new",
+            "File::open",
+            "Stdio::piped",
+            "Command::new",
+            "Duration::from_secs",
+            "Instant::now",
+            "Mutex::new",
+            "RwLock::new",
+            "Cow::Borrowed",
+            "Cell::new",
+            "RefCell::new",
+            "Option::None",
+            "Result::Ok",
+        ];
+        for name in &qualified {
+            assert!(
+                is_noise_callee(name),
+                "{name} should be filtered as constructor"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_unknown_qualified_type() {
+        // Type not in the constructor list → should NOT be filtered
+        assert!(!is_noise_callee("MyConfig::new"));
+        assert!(!is_noise_callee("AppState::init"));
+        assert!(!is_noise_callee("UserRepo::find_by_id"));
+    }
+
+    #[test]
+    fn filters_external_qualified_paths() {
+        // Paths with known external crate prefixes are always noise
+        assert!(is_noise_callee("core::mem::drop"));
+        assert!(is_noise_callee("alloc::vec::Vec::new"));
+        assert!(is_noise_callee("tokio::spawn"));
+        assert!(is_noise_callee("thread::sleep"));
+        assert!(is_noise_callee("OsStr::new"));
+        assert!(is_noise_callee("OsString::from"));
+    }
+
+    #[test]
+    fn filters_macro_bang_suffix() {
+        // Macros written with ! should be filtered if their base is a noise name
+        assert!(is_noise_callee("println!"));
+        assert!(is_noise_callee("eprintln!"));
+        assert!(is_noise_callee("format!"));
+        assert!(is_noise_callee("vec!"));
+        assert!(is_noise_callee("assert!"));
+        assert!(is_noise_callee("assert_eq!"));
+        assert!(is_noise_callee("panic!"));
+    }
+
+    #[test]
+    fn keeps_domain_macros() {
+        // Domain-specific macros should not be filtered
+        assert!(!is_noise_callee("query!"));
+        assert!(!is_noise_callee("parse_macro!"));
     }
 }

@@ -66,15 +66,19 @@ pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, R
         if let Ok(tree_and_source) = std::fs::read_to_string(&file_path) {
             let mut parser = tree_sitter::Parser::new();
             let grammar = crate::parser::lang::grammar_for(lang);
-            if parser.set_language(&grammar).is_ok() {
-                if let Some(tree) = parser.parse(&tree_and_source, None) {
-                    let block = imports::parse_imports(&tree_and_source, &tree, lang);
-                    let from_mod = module_name(root, &file_path);
-                    for imp in &block.imports {
-                        let to_mod = first_segment(&imp.module_path);
-                        if !from_mod.is_empty() && !to_mod.is_empty() && to_mod != from_mod {
-                            import_edges.push((from_mod.clone(), to_mod));
-                        }
+            if parser.set_language(&grammar).is_ok()
+                && let Some(tree) = parser.parse(&tree_and_source, None)
+            {
+                let block = imports::parse_imports(&tree_and_source, &tree, lang);
+                let from_mod = module_name(root, &file_path);
+                for imp in &block.imports {
+                    let to_mod = first_segment(&imp.module_path);
+                    if !from_mod.is_empty()
+                        && !to_mod.is_empty()
+                        && to_mod != from_mod
+                        && !is_external_edge(&to_mod)
+                    {
+                        import_edges.push((from_mod.clone(), to_mod));
                     }
                 }
             }
@@ -247,6 +251,34 @@ fn first_segment(import_path: &str) -> String {
         .to_string()
 }
 
+/// Returns true if an edge target is external (stdlib, common crates, Rust keywords).
+/// These are filtered from cross-module edges since they're not intra-project dependencies.
+fn is_external_edge(module_name: &str) -> bool {
+    matches!(
+        module_name,
+        // Rust stdlib
+        "std" | "core" | "alloc"
+        // Rust module keywords
+        | "crate" | "self" | "super"
+        // Common external crates
+        | "serde" | "serde_json" | "serde_yaml" | "toml"
+        | "tokio" | "async_trait" | "futures"
+        | "clap" | "log" | "env_logger" | "tracing"
+        | "thiserror" | "anyhow"
+        | "chrono" | "uuid" | "rand" | "regex"
+        | "reqwest" | "hyper" | "axum" | "tower"
+        | "sqlx" | "diesel"
+        // Python stdlib (common)
+        | "os" | "sys" | "json" | "re" | "math" | "time" | "datetime"
+        | "pathlib" | "subprocess" | "typing" | "collections" | "functools"
+        | "hashlib" | "sqlite3" | "csv" | "gzip" | "shutil" | "tempfile"
+        | "argparse" | "dataclasses" | "statistics" | "mmap" | "io"
+        | "matplotlib" | "numpy" | "pandas"
+        // TS/JS
+        | "react" | "next" | "express" | "node" | "fs" | "path" | "http"
+    )
+}
+
 /// Count the total number of public functions contained in the given landscape entries and their descendants.
 ///
 fn count_functions(entries: &[LandscapeNode]) -> usize {
@@ -371,6 +403,127 @@ mod tests {
             scan.cross_module_edges
                 .iter()
                 .any(|(from, to, count)| from == "app" && to == "pkg" && *count == 1)
+        );
+    }
+
+    /// Python stdlib imports (os, sys, json, etc.) must NOT appear as cross-module
+    /// edges since they are external to the project.
+    #[test]
+    fn python_stdlib_imports_not_in_edges() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("app")).unwrap();
+
+        // app/util.py imports python stdlib modules and one intra-project module
+        fs::write(
+            dir.path().join("app/util.py"),
+            "import os\nimport sys\nimport json\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        // None of the stdlib imports should appear as edges
+        for (_, to, _) in &scan.cross_module_edges {
+            assert!(
+                !matches!(to.as_str(), "os" | "sys" | "json"),
+                "stdlib import '{to}' should be filtered from cross-module edges"
+            );
+        }
+    }
+
+    /// Rust stdlib / crate keyword imports must NOT appear as cross-module edges.
+    #[test]
+    fn rust_stdlib_and_crate_keywords_not_in_edges() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        fs::write(
+            dir.path().join("src/lib.rs"),
+            "use std::collections::HashMap;\nuse core::fmt;\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        for (_, to, _) in &scan.cross_module_edges {
+            assert!(
+                !matches!(to.as_str(), "std" | "core" | "alloc" | "crate" | "self" | "super"),
+                "Rust keyword/stdlib import '{to}' should be filtered from cross-module edges"
+            );
+        }
+    }
+
+    /// Common external Rust crates (serde, tokio, clap, etc.) must not appear as edges.
+    #[test]
+    fn common_external_crates_not_in_edges() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        fs::write(
+            dir.path().join("src/main.rs"),
+            "use serde::Deserialize;\nuse tokio::runtime::Runtime;\nuse clap::Parser;\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        for (_, to, _) in &scan.cross_module_edges {
+            assert!(
+                !matches!(to.as_str(), "serde" | "tokio" | "clap"),
+                "External crate import '{to}' should be filtered from cross-module edges"
+            );
+        }
+    }
+
+    /// TS/JS framework imports (react, express, fs, etc.) must not appear as edges.
+    #[test]
+    fn ts_js_external_imports_not_in_edges() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        fs::write(
+            dir.path().join("src/index.ts"),
+            "import React from 'react';\nimport express from 'express';\nimport fs from 'fs';\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        for (_, to, _) in &scan.cross_module_edges {
+            assert!(
+                !matches!(to.as_str(), "react" | "express" | "fs" | "path" | "http"),
+                "TS/JS external import '{to}' should be filtered from cross-module edges"
+            );
+        }
+    }
+
+    /// Intra-project imports between two modules should still appear as edges.
+    #[test]
+    fn intra_project_edges_are_preserved() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("api")).unwrap();
+        fs::create_dir_all(dir.path().join("core")).unwrap();
+
+        fs::write(
+            dir.path().join("api/handler.py"),
+            "from core import process\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("core/__init__.py"),
+            "def process():\n    return 1\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        let has_edge = scan
+            .cross_module_edges
+            .iter()
+            .any(|(from, to, _)| from == "api" && to == "core");
+        assert!(
+            has_edge,
+            "intra-project edge api→core should be in cross_module_edges"
         );
     }
 }

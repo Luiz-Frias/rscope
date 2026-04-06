@@ -68,22 +68,22 @@ pub fn find_all_fuzzy(haystack: &str, needle: &str) -> Vec<FuzzyMatch> {
     }
 
     // Pass 4: normalized Unicode + trim
-    let normalized_matches = find_line_matches(
+
+    find_line_matches(
         &haystack_lines,
         &needle_lines,
         &line_byte_offsets,
         haystack,
         |a, b| normalize_unicode(a.trim()) == normalize_unicode(b.trim()),
         4,
-    );
-    normalized_matches
+    )
 }
 
 /// Compute byte offset of each line start in the source string.
 fn compute_line_offsets(source: &str) -> Vec<usize> {
     let mut offsets = vec![0];
     for (i, c) in source.char_indices() {
-        if c == '\n' && i + 1 <= source.len() {
+        if c == '\n' && i < source.len() {
             offsets.push(i + 1);
         }
     }
@@ -208,5 +208,86 @@ mod tests {
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].byte_start, 6);
         assert_eq!(matches[0].pass, 1);
+    }
+
+    // --- Additional tests for changed code ---
+
+    /// compute_line_offsets: string ending with exactly one '\n' at position len-1.
+    /// The fix ensures the offset after the final newline is recorded
+    /// (i < source.len() is true when i == len-1, so the push happens).
+    #[test]
+    fn test_line_offsets_string_ending_with_newline() {
+        // "abc\n" → offsets should be [0, 4]
+        let source = "abc\n";
+        let offsets = compute_line_offsets(source);
+        assert_eq!(offsets, vec![0, 4]);
+    }
+
+    #[test]
+    fn test_line_offsets_no_trailing_newline() {
+        // "abc" → offsets should be [0] only
+        let source = "abc";
+        let offsets = compute_line_offsets(source);
+        assert_eq!(offsets, vec![0]);
+    }
+
+    #[test]
+    fn test_line_offsets_multiple_lines() {
+        let source = "a\nb\nc\n";
+        let offsets = compute_line_offsets(source);
+        assert_eq!(offsets, vec![0, 2, 4, 6]);
+    }
+
+    #[test]
+    fn test_line_offsets_empty_string() {
+        let offsets = compute_line_offsets("");
+        assert_eq!(offsets, vec![0]);
+    }
+
+    /// Regression: a source string where the final character IS '\n' should
+    /// still correctly match a needle that occupies only the last line.
+    #[test]
+    fn test_match_at_end_of_newline_terminated_source() {
+        let source = "first\nsecond\n";
+        let needle = "second";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].byte_start, 6);
+        assert_eq!(matches[0].pass, 1);
+    }
+
+    /// Pass 4 (unicode normalization) returns results directly without
+    /// assigning to an intermediate variable (cosmetic change in PR).
+    #[test]
+    fn test_unicode_ellipsis_normalized() {
+        // U+2026 (…) should normalize to "..."
+        let source = "wait\u{2026}\n";
+        let needle = "wait...\n";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].pass, 4);
+    }
+
+    #[test]
+    fn test_unicode_dash_normalized() {
+        // em-dash (—) should normalize to '-'
+        let source = "value \u{2014} result\n";
+        let needle = "value - result";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].pass, 4);
+    }
+
+    #[test]
+    fn test_no_match_returns_empty_vec() {
+        // Completely unrelated content
+        let matches = find_all_fuzzy("alpha beta gamma", "delta");
+        assert!(matches.is_empty());
+    }
+
+    #[test]
+    fn test_needle_longer_than_haystack_returns_empty() {
+        let matches = find_all_fuzzy("abc", "abcdef");
+        assert!(matches.is_empty());
     }
 }
