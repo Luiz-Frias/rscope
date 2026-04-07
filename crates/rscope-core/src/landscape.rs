@@ -66,15 +66,19 @@ pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, R
         if let Ok(tree_and_source) = std::fs::read_to_string(&file_path) {
             let mut parser = tree_sitter::Parser::new();
             let grammar = crate::parser::lang::grammar_for(lang);
-            if parser.set_language(&grammar).is_ok() {
-                if let Some(tree) = parser.parse(&tree_and_source, None) {
-                    let block = imports::parse_imports(&tree_and_source, &tree, lang);
-                    let from_mod = module_name(root, &file_path);
-                    for imp in &block.imports {
-                        let to_mod = first_segment(&imp.module_path);
-                        if !from_mod.is_empty() && !to_mod.is_empty() && to_mod != from_mod {
-                            import_edges.push((from_mod.clone(), to_mod));
-                        }
+            if parser.set_language(&grammar).is_ok()
+                && let Some(tree) = parser.parse(&tree_and_source, None)
+            {
+                let block = imports::parse_imports(&tree_and_source, &tree, lang);
+                let from_mod = module_name(root, &file_path);
+                for imp in &block.imports {
+                    let to_mod = first_segment(&imp.module_path);
+                    if !from_mod.is_empty()
+                        && !to_mod.is_empty()
+                        && to_mod != from_mod
+                        && !is_external_edge(&to_mod)
+                    {
+                        import_edges.push((from_mod.clone(), to_mod));
                     }
                 }
             }
@@ -247,6 +251,34 @@ fn first_segment(import_path: &str) -> String {
         .to_string()
 }
 
+/// Returns true if an edge target is external (stdlib, common crates, Rust keywords).
+/// These are filtered from cross-module edges since they're not intra-project dependencies.
+fn is_external_edge(module_name: &str) -> bool {
+    matches!(
+        module_name,
+        // Rust stdlib
+        "std" | "core" | "alloc"
+        // Rust module keywords
+        | "crate" | "self" | "super"
+        // Common external crates
+        | "serde" | "serde_json" | "serde_yaml" | "toml"
+        | "tokio" | "async_trait" | "futures"
+        | "clap" | "log" | "env_logger" | "tracing"
+        | "thiserror" | "anyhow"
+        | "chrono" | "uuid" | "rand" | "regex"
+        | "reqwest" | "hyper" | "axum" | "tower"
+        | "sqlx" | "diesel"
+        // Python stdlib (common)
+        | "os" | "sys" | "json" | "re" | "math" | "time" | "datetime"
+        | "pathlib" | "subprocess" | "typing" | "collections" | "functools"
+        | "hashlib" | "sqlite3" | "csv" | "gzip" | "shutil" | "tempfile"
+        | "argparse" | "dataclasses" | "statistics" | "mmap" | "io"
+        | "matplotlib" | "numpy" | "pandas"
+        // TS/JS
+        | "react" | "next" | "express" | "node" | "fs" | "path" | "http"
+    )
+}
+
 /// Count the total number of public functions contained in the given landscape entries and their descendants.
 ///
 fn count_functions(entries: &[LandscapeNode]) -> usize {
@@ -371,6 +403,102 @@ mod tests {
             scan.cross_module_edges
                 .iter()
                 .any(|(from, to, count)| from == "app" && to == "pkg" && *count == 1)
+        );
+    }
+
+    #[test]
+    fn python_stdlib_imports_excluded_from_cross_module_edges() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("app")).unwrap();
+
+        // app/main.py imports various Python stdlib modules
+        fs::write(
+            dir.path().join("app/main.py"),
+            "import os\nimport sys\nimport json\nimport re\nimport math\nimport time\nimport datetime\nimport pathlib\nimport collections\nimport functools\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        // None of the stdlib module names should appear as edge targets
+        let external_names = [
+            "os", "sys", "json", "re", "math", "time", "datetime", "pathlib", "collections",
+            "functools",
+        ];
+        for ext in external_names {
+            assert!(
+                !scan
+                    .cross_module_edges
+                    .iter()
+                    .any(|(_, to, _)| to == ext),
+                "stdlib module '{}' should be filtered from cross-module edges",
+                ext
+            );
+        }
+    }
+
+    #[test]
+    fn rust_stdlib_and_crate_keywords_excluded_from_edges() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        // A Rust file importing from std, crate, self, super, and common crates
+        fs::write(
+            dir.path().join("src/lib.rs"),
+            "use std::collections::HashMap;\nuse serde::Deserialize;\nuse tokio::runtime::Runtime;\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        let external_names = ["std", "serde", "tokio", "crate", "self", "super"];
+        for ext in external_names {
+            assert!(
+                !scan
+                    .cross_module_edges
+                    .iter()
+                    .any(|(_, to, _)| to == ext),
+                "external/keyword '{}' should be filtered from cross-module edges",
+                ext
+            );
+        }
+    }
+
+    #[test]
+    fn intra_project_edges_still_appear_when_external_filtered() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("models")).unwrap();
+        fs::create_dir_all(dir.path().join("services")).unwrap();
+
+        // services/user.py imports from models and from stdlib
+        fs::write(
+            dir.path().join("services/user.py"),
+            "import os\nimport sys\nfrom models import User\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("models/__init__.py"),
+            "class User:\n    pass\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        // stdlib imports must NOT appear
+        assert!(
+            !scan
+                .cross_module_edges
+                .iter()
+                .any(|(_, to, _)| to == "os" || to == "sys"),
+            "stdlib imports should be filtered"
+        );
+
+        // intra-project edge services → models must appear
+        assert!(
+            scan.cross_module_edges
+                .iter()
+                .any(|(from, to, _)| from == "services" && to == "models"),
+            "intra-project edge services->models should appear"
         );
     }
 }

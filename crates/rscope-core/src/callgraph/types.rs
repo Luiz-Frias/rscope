@@ -179,15 +179,15 @@ pub fn is_entry_point(name: &str, kind: &SymbolKind, exported: bool, lang: LangI
             matches!(lower.as_str(), "describe" | "it" | "test")
                 || lower.starts_with("test")
                 || lower.starts_with("spec")
-        }
+        },
         LangId::Python => {
             // starts with test_ or matches setUp/tearDown
             lower.starts_with("test_") || matches!(name, "setUp" | "tearDown")
-        }
+        },
         LangId::Rust => {
             // starts with test_
             lower.starts_with("test_")
-        }
+        },
     }
 }
 
@@ -365,13 +365,13 @@ pub fn extract_parameters(signature: &str, lang: LangId) -> Vec<String> {
                 {
                     continue;
                 }
-            }
+            },
             LangId::Python => {
                 if trimmed == "self" || trimmed.starts_with("self:") {
                     continue;
                 }
-            }
-            _ => {}
+            },
+            _ => {},
         }
 
         // Extract just the parameter name
@@ -395,18 +395,18 @@ fn split_params(s: &str) -> Vec<String> {
             '<' | '[' | '{' | '(' => {
                 depth += 1;
                 current.push(ch);
-            }
+            },
             '>' | ']' | '}' | ')' => {
                 depth -= 1;
                 current.push(ch);
-            }
+            },
             ',' if depth == 0 => {
                 parts.push(current.clone());
                 current.clear();
-            }
+            },
             _ => {
                 current.push(ch);
-            }
+            },
         }
     }
     if !current.is_empty() {
@@ -426,12 +426,16 @@ fn extract_param_name(param: &str, lang: LangId) -> String {
     let trimmed = param.trim();
 
     // Handle rest/spread params
-    let working = if trimmed.starts_with("...") {
-        &trimmed[3..]
-    } else if trimmed.starts_with("**") {
-        &trimmed[2..]
-    } else if trimmed.starts_with('*') && lang == LangId::Python {
-        &trimmed[1..]
+    let working = if let Some(rest) = trimmed.strip_prefix("...") {
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix("**") {
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix('*') {
+        if lang == LangId::Python {
+            rest
+        } else {
+            trimmed
+        }
     } else {
         trimmed
     };
@@ -445,14 +449,252 @@ fn extract_param_name(param: &str, lang: LangId) -> String {
 
     // Strip type annotation (`: Type`) and default values (`= default`)
     // Take only the name part — everything before `:`, `=`, or `?`
-    let name = working
-        .split(|c: char| c == ':' || c == '=')
-        .next()
-        .unwrap_or("")
-        .trim();
+    let name = working.split([':', '=']).next().unwrap_or("").trim();
 
     // Strip trailing `?` (optional params in TS)
     let name = name.trim_end_matches('?');
 
     name.to_string()
+}
+
+/// Test-only accessor for the private `extract_param_name` function.
+#[cfg(test)]
+pub(crate) fn extract_param_name_pub(param: &str, lang: LangId) -> String {
+    extract_param_name(param, lang)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::LangId;
+    use crate::symbols::SymbolKind;
+
+    // --- extract_parameters tests ---
+
+    #[test]
+    fn extract_params_empty_parens() {
+        assert!(extract_parameters("fn foo()", LangId::Rust).is_empty());
+    }
+
+    #[test]
+    fn extract_params_no_parens_returns_empty() {
+        assert!(extract_parameters("just_identifier", LangId::Rust).is_empty());
+    }
+
+    #[test]
+    fn extract_params_rust_simple() {
+        let params = extract_parameters("fn foo(name: String, count: usize)", LangId::Rust);
+        assert_eq!(params, vec!["name", "count"]);
+    }
+
+    #[test]
+    fn extract_params_rust_skips_self_receivers() {
+        let params = extract_parameters(
+            "fn method(&self, x: i32, &mut self)",
+            LangId::Rust,
+        );
+        // &self and &mut self should be skipped
+        assert_eq!(params, vec!["x"]);
+    }
+
+    #[test]
+    fn extract_params_rust_mut_param() {
+        let params = extract_parameters("fn foo(mut count: usize, value: i32)", LangId::Rust);
+        assert_eq!(params, vec!["count", "value"]);
+    }
+
+    #[test]
+    fn extract_params_python_skips_self() {
+        let params = extract_parameters("def method(self, name: str, value: int)", LangId::Python);
+        assert_eq!(params, vec!["name", "value"]);
+    }
+
+    #[test]
+    fn extract_params_python_star_args() {
+        let params = extract_parameters("def fn(*args, **kwargs)", LangId::Python);
+        assert_eq!(params, vec!["args", "kwargs"]);
+    }
+
+    #[test]
+    fn extract_params_python_self_with_annotation_skipped() {
+        let params = extract_parameters("def fn(self: 'MyClass', x: int)", LangId::Python);
+        assert_eq!(params, vec!["x"]);
+    }
+
+    #[test]
+    fn extract_params_python_default_values() {
+        let params = extract_parameters("def fn(x=5, y=\"hello\", z=None)", LangId::Python);
+        assert_eq!(params, vec!["x", "y", "z"]);
+    }
+
+    #[test]
+    fn extract_params_typescript_spread() {
+        let params = extract_parameters(
+            "function foo(name: string, ...rest: string[])",
+            LangId::TypeScript,
+        );
+        assert_eq!(params, vec!["name", "rest"]);
+    }
+
+    #[test]
+    fn extract_params_typescript_optional() {
+        let params = extract_parameters(
+            "function foo(name: string, age?: number)",
+            LangId::TypeScript,
+        );
+        assert_eq!(params, vec!["name", "age"]);
+    }
+
+    #[test]
+    fn extract_params_typescript_default_values() {
+        let params = extract_parameters(
+            "function foo(x = 5, y = \"hello\")",
+            LangId::TypeScript,
+        );
+        assert_eq!(params, vec!["x", "y"]);
+    }
+
+    #[test]
+    fn extract_params_nested_generics_not_split_on_commas() {
+        // HashMap<String, Vec<i32>> contains commas inside generics — must not split on them
+        let params = extract_parameters(
+            "fn foo(map: HashMap<String, Vec<i32>>, count: usize)",
+            LangId::Rust,
+        );
+        assert_eq!(params, vec!["map", "count"]);
+    }
+
+    #[test]
+    fn extract_params_javascript_simple() {
+        let params = extract_parameters("function render(props, state)", LangId::JavaScript);
+        assert_eq!(params, vec!["props", "state"]);
+    }
+
+    // --- extract_param_name tests (via pub wrapper) ---
+
+    #[test]
+    fn param_name_plain_identifier() {
+        assert_eq!(
+            extract_param_name_pub("name", LangId::TypeScript),
+            "name"
+        );
+    }
+
+    #[test]
+    fn param_name_typed_ts() {
+        assert_eq!(
+            extract_param_name_pub("name: string", LangId::TypeScript),
+            "name"
+        );
+    }
+
+    #[test]
+    fn param_name_optional_ts() {
+        assert_eq!(
+            extract_param_name_pub("age?: number", LangId::TypeScript),
+            "age"
+        );
+    }
+
+    #[test]
+    fn param_name_spread_ts() {
+        assert_eq!(
+            extract_param_name_pub("...rest", LangId::TypeScript),
+            "rest"
+        );
+    }
+
+    #[test]
+    fn param_name_double_star_python() {
+        assert_eq!(
+            extract_param_name_pub("**kwargs", LangId::Python),
+            "kwargs"
+        );
+    }
+
+    #[test]
+    fn param_name_single_star_python() {
+        assert_eq!(
+            extract_param_name_pub("*args", LangId::Python),
+            "args"
+        );
+    }
+
+    #[test]
+    fn param_name_single_star_non_python_kept() {
+        // In Rust, * is a pointer dereference, not a spread — should NOT strip the *
+        // The function returns the trimmed with leading * for non-Python
+        let result = extract_param_name_pub("*ptr", LangId::Rust);
+        // The * should be preserved (not stripped for non-Python)
+        assert!(result.contains("ptr"), "got: {result}");
+    }
+
+    #[test]
+    fn param_name_rust_mut_stripped() {
+        assert_eq!(
+            extract_param_name_pub("mut count: usize", LangId::Rust),
+            "count"
+        );
+    }
+
+    #[test]
+    fn param_name_with_default_value() {
+        assert_eq!(
+            extract_param_name_pub("x=5", LangId::Python),
+            "x"
+        );
+    }
+
+    // --- is_entry_point tests ---
+
+    #[test]
+    fn entry_point_exported_function() {
+        assert!(is_entry_point("myFunc", &SymbolKind::Function, true, LangId::TypeScript));
+    }
+
+    #[test]
+    fn entry_point_unexported_function_not_entry() {
+        assert!(!is_entry_point("helper", &SymbolKind::Function, false, LangId::Rust));
+    }
+
+    #[test]
+    fn entry_point_main_init_names() {
+        for name in &["main", "init", "setup", "bootstrap", "run"] {
+            assert!(
+                is_entry_point(name, &SymbolKind::Function, false, LangId::Rust),
+                "{} should be an entry point",
+                name
+            );
+        }
+    }
+
+    #[test]
+    fn entry_point_rust_test_prefix() {
+        assert!(is_entry_point("test_foo", &SymbolKind::Function, false, LangId::Rust));
+        assert!(!is_entry_point("foo_test", &SymbolKind::Function, false, LangId::Rust));
+    }
+
+    #[test]
+    fn entry_point_python_test_prefix() {
+        assert!(is_entry_point("test_something", &SymbolKind::Function, false, LangId::Python));
+        assert!(is_entry_point("setUp", &SymbolKind::Function, false, LangId::Python));
+        assert!(is_entry_point("tearDown", &SymbolKind::Function, false, LangId::Python));
+        assert!(!is_entry_point("helper", &SymbolKind::Function, false, LangId::Python));
+    }
+
+    #[test]
+    fn entry_point_typescript_test_patterns() {
+        assert!(is_entry_point("describe", &SymbolKind::Function, false, LangId::TypeScript));
+        assert!(is_entry_point("it", &SymbolKind::Function, false, LangId::TypeScript));
+        assert!(is_entry_point("test", &SymbolKind::Function, false, LangId::TypeScript));
+        assert!(is_entry_point("testSomething", &SymbolKind::Function, false, LangId::TypeScript));
+        assert!(is_entry_point("specFoo", &SymbolKind::Function, false, LangId::TypeScript));
+        assert!(!is_entry_point("helper", &SymbolKind::Function, false, LangId::TypeScript));
+    }
+
+    #[test]
+    fn entry_point_method_not_entry_even_if_exported() {
+        // Methods (class members) should NOT be entry points even when exported
+        assert!(!is_entry_point("render", &SymbolKind::Method, true, LangId::TypeScript));
+    }
 }

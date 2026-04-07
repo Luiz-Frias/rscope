@@ -68,22 +68,22 @@ pub fn find_all_fuzzy(haystack: &str, needle: &str) -> Vec<FuzzyMatch> {
     }
 
     // Pass 4: normalized Unicode + trim
-    let normalized_matches = find_line_matches(
+
+    find_line_matches(
         &haystack_lines,
         &needle_lines,
         &line_byte_offsets,
         haystack,
         |a, b| normalize_unicode(a.trim()) == normalize_unicode(b.trim()),
         4,
-    );
-    normalized_matches
+    )
 }
 
 /// Compute byte offset of each line start in the source string.
 fn compute_line_offsets(source: &str) -> Vec<usize> {
     let mut offsets = vec![0];
     for (i, c) in source.char_indices() {
-        if c == '\n' && i + 1 <= source.len() {
+        if c == '\n' && i < source.len() {
             offsets.push(i + 1);
         }
     }
@@ -208,5 +208,94 @@ mod tests {
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].byte_start, 6);
         assert_eq!(matches[0].pass, 1);
+    }
+
+    // --- compute_line_offsets edge cases ---
+    // Tested indirectly via find_all_fuzzy (fuzzy passes) since compute_line_offsets is private.
+
+    #[test]
+    fn test_line_offsets_string_ending_with_newline() {
+        // Source ends exactly with \n — the newline is the last char.
+        // compute_line_offsets must not emit an out-of-bounds offset.
+        // We verify by running a fuzzy match that exercises the offset table.
+        let source = "abc\ndef\n";
+        let needle = "def";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].byte_start, 4);
+        assert_eq!(matches[0].pass, 1);
+    }
+
+    #[test]
+    fn test_line_offsets_empty_string() {
+        let matches = find_all_fuzzy("", "anything");
+        assert!(matches.is_empty());
+    }
+
+    #[test]
+    fn test_line_offsets_single_line_no_newline() {
+        // Single line, no trailing \n — only one entry in offsets (index 0)
+        let source = "hello world";
+        let needle = "world";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].byte_start, 6);
+    }
+
+    #[test]
+    fn test_line_offsets_multiple_newlines_fuzzy() {
+        // Ensure offsets are correct across multiple lines via a fuzzy (trim) match
+        let source = "  fn foo()  \n  fn bar()  \n  fn baz()  \n";
+        let needle = "fn bar()";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].pass, 3); // trim pass
+        // byte_start should point to the start of "  fn bar()  \n"
+        assert_eq!(matches[0].byte_start, 13);
+    }
+
+    #[test]
+    fn test_fuzzy_empty_needle_no_match() {
+        // An empty needle has no lines — should return empty
+        let matches = find_all_fuzzy("some content", "");
+        assert!(matches.is_empty());
+    }
+
+    #[test]
+    fn test_needle_longer_than_haystack_no_match() {
+        let source = "short";
+        let needle = "this is much longer than the source string";
+        let matches = find_all_fuzzy(source, needle);
+        assert!(matches.is_empty());
+    }
+
+    #[test]
+    fn test_unicode_normalize_ellipsis() {
+        // Unicode horizontal ellipsis (U+2026) → "..."
+        let source = "result\u{2026}\n";
+        let needle = "result...";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].pass, 4);
+    }
+
+    #[test]
+    fn test_unicode_normalize_dashes() {
+        // En-dash (U+2013) → '-'
+        let source = "range: 1\u{2013}10\n";
+        let needle = "range: 1-10";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].pass, 4);
+    }
+
+    #[test]
+    fn test_unicode_normalize_nbsp() {
+        // Non-breaking space (U+00A0) → ' '
+        let source = "hello\u{00A0}world\n";
+        let needle = "hello world";
+        let matches = find_all_fuzzy(source, needle);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].pass, 4);
     }
 }
