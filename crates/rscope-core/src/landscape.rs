@@ -1,7 +1,7 @@
 //! Module landscape builder — walks a directory tree, parses source files,
 //! and produces a structural overview with symbol counts and cross-module edges.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::callgraph::{is_excluded_dir_name, walk_project_files};
@@ -38,12 +38,18 @@ pub struct LandscapeScan {
 /// and aggregates counts by directory. Detects cross-module import edges.
 pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, RscopeError> {
     let provider = TreeSitterProvider::new();
+    let project_files: Vec<PathBuf> = walk_project_files(root).collect();
+    let first_party_modules: HashSet<String> = project_files
+        .iter()
+        .map(|file_path| module_name(root, file_path))
+        .filter(|module| !module.is_empty())
+        .collect();
 
     // Collect per-file symbol info
     let mut file_symbols: HashMap<PathBuf, Vec<FileSymbolInfo>> = HashMap::new();
     let mut import_edges: Vec<(String, String)> = Vec::new();
 
-    for file_path in walk_project_files(root) {
+    for file_path in project_files {
         let lang = match detect_language(&file_path) {
             Some(l) => l,
             None => continue,
@@ -76,7 +82,7 @@ pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, R
                     if !from_mod.is_empty()
                         && !to_mod.is_empty()
                         && to_mod != from_mod
-                        && !is_external_edge(&to_mod)
+                        && !is_external_edge(&to_mod, &first_party_modules)
                     {
                         import_edges.push((from_mod.clone(), to_mod));
                     }
@@ -253,7 +259,11 @@ fn first_segment(import_path: &str) -> String {
 
 /// Returns true if an edge target is external (stdlib, common crates, Rust keywords).
 /// These are filtered from cross-module edges since they're not intra-project dependencies.
-fn is_external_edge(module_name: &str) -> bool {
+fn is_external_edge(module_name: &str, first_party_modules: &HashSet<String>) -> bool {
+    if first_party_modules.contains(module_name) {
+        return false;
+    }
+
     matches!(
         module_name,
         // Rust stdlib
@@ -403,6 +413,40 @@ mod tests {
             scan.cross_module_edges
                 .iter()
                 .any(|(from, to, count)| from == "app" && to == "pkg" && *count == 1)
+        );
+    }
+
+    #[test]
+    fn preserves_first_party_edges_for_stdlib_like_module_names() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("app")).unwrap();
+        fs::create_dir_all(dir.path().join("json")).unwrap();
+        fs::write(
+            dir.path().join("app/main.py"),
+            "import json.util\nimport os.path\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("json/util.py"),
+            "def helper():\n    return 1\n",
+        )
+        .unwrap();
+
+        let scan = build_landscape(dir.path(), 10).unwrap();
+
+        assert!(
+            scan.cross_module_edges
+                .iter()
+                .any(|(from, to, count)| from == "app" && to == "json" && *count == 1),
+            "expected internal json edge, got {:?}",
+            scan.cross_module_edges
+        );
+        assert!(
+            scan.cross_module_edges
+                .iter()
+                .all(|(from, to, _)| !(from == "app" && to == "os")),
+            "expected stdlib os edge to stay filtered, got {:?}",
+            scan.cross_module_edges
         );
     }
 }
