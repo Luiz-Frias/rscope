@@ -4,8 +4,9 @@ use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
 use rscope_core::error::RscopeError;
+use rscope_core::filter::NoiseFilter;
 use rscope_format::convert::{
-    callers_to_display, core_to_display, count_files_in_tree, filter_noise,
+    callers_to_display, core_to_display_with_noise_filter, count_files_in_tree, filter_noise_with,
 };
 use rscope_format::formatter::FormatConfig;
 use rscope_format::types::{BlastRadiusResult, Direction};
@@ -18,10 +19,17 @@ pub fn execute(
     target_file: &Path,
     depth: usize,
     direction: Direction,
+    noise_filter: &NoiseFilter,
 ) -> Result<String, RscopeError> {
     let callees = if direction != Direction::CallersOnly {
         match graph.forward_tree(target_file, function, depth) {
-            Ok(tree) => filter_noise(tree.children.into_iter().map(core_to_display).collect()),
+            Ok(tree) => filter_noise_with(
+                tree.children
+                    .into_iter()
+                    .map(|child| core_to_display_with_noise_filter(child, noise_filter))
+                    .collect(),
+                noise_filter,
+            ),
             Err(e) => {
                 log::warn!("forward_tree: {e}");
                 vec![]

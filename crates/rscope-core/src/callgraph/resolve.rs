@@ -2,8 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::context::ProjectSettings;
 use crate::imports::ImportBlock;
-use crate::parser::detect_language;
+use crate::parser::{LangId, detect_language};
 use crate::rust_resolve::{self, ModTree};
 
 // ---------------------------------------------------------------------------
@@ -154,19 +155,32 @@ pub(crate) fn is_excluded_dir_name(name: &str) -> bool {
 /// Walk project files respecting .gitignore, excluding common non-source dirs.
 ///
 /// Returns an iterator of file paths for supported source file types.
-pub fn walk_project_files(root: &Path) -> impl Iterator<Item = PathBuf> {
+pub fn walk_project_files(root: &Path) -> std::vec::IntoIter<PathBuf> {
+    walk_project_files_with_settings(root, None).into_iter()
+}
+
+/// Walk project files honoring project language and exclude settings.
+pub fn walk_project_files_with_settings(
+    root: &Path,
+    settings: Option<&ProjectSettings>,
+) -> Vec<PathBuf> {
     use ignore::WalkBuilder;
 
-    let walker = WalkBuilder::new(root)
+    let root = root.to_path_buf();
+    let exclude_patterns = configured_excludes(settings);
+    let allowed_languages = configured_languages(settings);
+
+    let walker = WalkBuilder::new(&root)
         .hidden(true)         // skip hidden files/dirs
         .git_ignore(true)     // respect .gitignore
         .git_global(true)     // respect global gitignore
         .git_exclude(true)    // respect .git/info/exclude
-        .filter_entry(|entry| {
+        .filter_entry(move |entry| {
             let name = entry.file_name().to_string_lossy();
             // Always exclude these directories regardless of .gitignore
             if entry.file_type().is_some_and(|ft| ft.is_dir()) {
-                return !is_excluded_dir_name(name.as_ref());
+                return !is_excluded_dir_name(name.as_ref())
+                    && !is_config_excluded_dir(&root, entry.path(), &exclude_patterns);
             }
             true
         })
@@ -175,8 +189,92 @@ pub fn walk_project_files(root: &Path) -> impl Iterator<Item = PathBuf> {
     walker
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_some_and(|ft| ft.is_file()))
-        .filter(|entry| detect_language(entry.path()).is_some())
+        .filter(|entry| is_supported_project_file(entry.path(), allowed_languages.as_ref()))
         .map(|entry| entry.into_path())
+        .collect()
+}
+
+pub(crate) fn is_excluded_project_dir(
+    root: &Path,
+    path: &Path,
+    settings: Option<&ProjectSettings>,
+) -> bool {
+    let dir_name = path.file_name().unwrap_or_default().to_string_lossy();
+    is_excluded_dir_name(dir_name.as_ref())
+        || is_config_excluded_dir(root, path, &configured_excludes(settings))
+}
+
+pub(crate) fn is_supported_project_file(
+    path: &Path,
+    allowed_languages: Option<&Vec<LangId>>,
+) -> bool {
+    let Some(lang) = detect_language(path) else {
+        return false;
+    };
+
+    allowed_languages.is_none_or(|langs| langs.contains(&lang))
+}
+
+pub(crate) fn is_supported_project_file_with_settings(
+    path: &Path,
+    settings: Option<&ProjectSettings>,
+) -> bool {
+    let allowed_languages = configured_languages(settings);
+    is_supported_project_file(path, allowed_languages.as_ref())
+}
+
+fn configured_languages(settings: Option<&ProjectSettings>) -> Option<Vec<LangId>> {
+    settings.and_then(|settings| {
+        settings.languages.as_ref().map(|languages| {
+            languages
+                .iter()
+                .flat_map(|language| language_aliases(language))
+                .collect()
+        })
+    })
+}
+
+fn language_aliases(language: &str) -> Vec<LangId> {
+    match language.trim().to_ascii_lowercase().as_str() {
+        "rust" | "rs" => vec![LangId::Rust],
+        "python" | "py" => vec![LangId::Python],
+        "javascript" | "js" | "jsx" => vec![LangId::JavaScript],
+        "typescript" | "ts" => vec![LangId::TypeScript, LangId::Tsx],
+        "tsx" => vec![LangId::Tsx],
+        _ => vec![],
+    }
+}
+
+fn configured_excludes(settings: Option<&ProjectSettings>) -> Vec<Vec<String>> {
+    settings
+        .into_iter()
+        .flat_map(|settings| settings.exclude.iter())
+        .map(|pattern| {
+            pattern
+                .split('/')
+                .filter(|segment| !segment.is_empty() && *segment != ".")
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        })
+        .filter(|pattern| !pattern.is_empty())
+        .collect()
+}
+
+fn is_config_excluded_dir(root: &Path, path: &Path, patterns: &[Vec<String>]) -> bool {
+    if patterns.is_empty() {
+        return false;
+    }
+
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let components: Vec<String> = relative
+        .components()
+        .filter_map(|component| component.as_os_str().to_str().map(ToString::to_string))
+        .collect();
+
+    patterns.iter().any(|pattern| {
+        (pattern.len() == 1 && components.iter().any(|component| component == &pattern[0]))
+            || relative.starts_with(PathBuf::from_iter(pattern.iter().map(String::as_str)))
+    })
 }
 
 // ---------------------------------------------------------------------------

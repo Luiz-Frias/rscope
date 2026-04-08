@@ -6,8 +6,9 @@ mod tests {
 
     use crate::callgraph::{
         CallGraph, CallTreeNode, EdgeResolution, extract_parameters, find_alias_original,
-        is_entry_point, walk_project_files,
+        is_entry_point, walk_project_files, walk_project_files_with_settings,
     };
+    use crate::context::ProjectSettings;
     use crate::parser::LangId;
     use crate::symbols::SymbolKind;
 
@@ -501,6 +502,37 @@ export function funcB() {
             !file_names.contains(&"data.json".to_string()),
             "Should not include non-source files"
         );
+    }
+
+    #[test]
+    fn callgraph_walker_honors_project_languages_and_excludes() {
+        let dir = TempDir::new().unwrap();
+
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::create_dir_all(dir.path().join("vendor")).unwrap();
+        fs::write(dir.path().join("src/lib.rs"), "pub fn main() {}\n").unwrap();
+        fs::write(
+            dir.path().join("src/helper.py"),
+            "def helper():\n    return 1\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("vendor/ignored.rs"),
+            "pub fn ignored() {}\n",
+        )
+        .unwrap();
+
+        let settings = ProjectSettings {
+            languages: Some(vec!["rust".to_string()]),
+            exclude: vec!["vendor".to_string()],
+        };
+        let files = walk_project_files_with_settings(dir.path(), Some(&settings));
+        let file_names: Vec<String> = files
+            .iter()
+            .map(|f| f.strip_prefix(dir.path()).unwrap().display().to_string())
+            .collect();
+
+        assert_eq!(file_names, vec!["src/lib.rs".to_string()]);
     }
 
     // --- find_alias_original ---

@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
+use rscope_core::context::RscopeConfig;
 use rscope_format::convert::{callers_to_display, count_files_in_tree};
 use rscope_format::formatter::FormatConfig;
 use rscope_format::types::{BlastRadiusResult, Direction, DisplayNode};
@@ -16,6 +17,7 @@ use crate::cli::Format;
 /// Execute the callers command.
 pub fn run(
     project_root: &Path,
+    project_config: Option<&RscopeConfig>,
     function: &str,
     file: Option<&Path>,
     depth: usize,
@@ -23,7 +25,10 @@ pub fn run(
     format: Format,
     budget: Option<usize>,
 ) {
-    let mut graph = CallGraph::new(project_root.to_path_buf());
+    let mut graph = CallGraph::new_with_settings(
+        project_root.to_path_buf(),
+        project_config.map(|cfg| &cfg.project),
+    );
 
     let target_file = match file {
         Some(f) => f.to_path_buf(),

@@ -10,9 +10,7 @@ pub fn resolve_depth(
     config: Option<&RscopeConfig>,
     fallback: usize,
 ) -> usize {
-    cli_depth
-        .or_else(|| config.and_then(|cfg| cfg.defaults.depth))
-        .unwrap_or(fallback)
+    rscope_core::context::resolve_depth(cli_depth, config, fallback)
 }
 
 #[cfg(test)]

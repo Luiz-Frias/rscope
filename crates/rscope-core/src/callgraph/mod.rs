@@ -23,8 +23,8 @@ pub use types::{
 };
 pub use types::{extract_parameters, is_entry_point};
 
-pub(crate) use resolve::is_excluded_dir_name;
-pub use resolve::walk_project_files;
+pub(crate) use resolve::{is_excluded_project_dir, is_supported_project_file_with_settings};
+pub use resolve::{walk_project_files, walk_project_files_with_settings};
 
 // Expose internals for tests only
 #[cfg(test)]

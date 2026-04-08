@@ -5,6 +5,41 @@
 //! enum variants (`Some`, `Err`), macros (`eprintln!`), and qualified
 //! external paths (`std::fs::read`, `serde_json::from_slice`).
 
+use std::collections::HashSet;
+
+use crate::context::RscopeConfig;
+
+/// Noise filter compiled from built-in rules plus project config overrides.
+#[derive(Debug, Clone, Default)]
+pub struct NoiseFilter {
+    extra_noise: HashSet<String>,
+}
+
+impl NoiseFilter {
+    pub fn from_config(config: Option<&RscopeConfig>) -> Self {
+        let extra_noise = config
+            .into_iter()
+            .flat_map(|cfg| cfg.filter.noise.iter())
+            .map(|name| name.trim().trim_end_matches('!').to_string())
+            .filter(|name| !name.is_empty())
+            .collect();
+
+        Self { extra_noise }
+    }
+
+    /// Returns `true` if the callee name should be filtered out as noise.
+    pub fn is_noise_callee(&self, name: &str) -> bool {
+        let base = name.trim_end_matches('!');
+
+        if is_builtin_noise_callee(base) {
+            return true;
+        }
+
+        let leaf = base.rsplit("::").next().unwrap_or(base);
+        self.extra_noise.contains(base) || self.extra_noise.contains(leaf)
+    }
+}
+
 /// Returns `true` if the callee name should be filtered out as noise.
 ///
 /// Handles three patterns:
@@ -12,21 +47,19 @@
 /// 2. Qualified paths: `HashMap::new` → checks last segment `new`
 /// 3. External prefixes: `std::`, `serde_json::`, `thread::` etc.
 pub fn is_noise_callee(name: &str) -> bool {
-    let base = name.trim_end_matches('!');
+    NoiseFilter::default().is_noise_callee(name)
+}
 
-    // Check if it's a qualified path from an external crate/stdlib
+fn is_builtin_noise_callee(base: &str) -> bool {
     if is_external_qualified(base) {
         return true;
     }
 
-    // Check if it's a known enum variant / constructor pattern
     if is_enum_variant_or_constructor(base) {
         return true;
     }
 
-    // For qualified names like `HashMap::new`, extract the last segment
     let leaf = base.rsplit("::").next().unwrap_or(base);
-
     is_noise_leaf(leaf)
 }
 
@@ -216,5 +249,20 @@ mod tests {
         assert!(!is_noise_callee("load_chunk_provenance_map"));
         assert!(!is_noise_callee("search_output_to_run"));
         assert!(!is_noise_callee("collect_batch_results"));
+    }
+
+    #[test]
+    fn filters_project_specific_noise_names() {
+        let config = RscopeConfig {
+            filter: crate::context::FilterSettings {
+                noise: vec!["internal_helper".to_string()],
+            },
+            ..RscopeConfig::default()
+        };
+        let filter = NoiseFilter::from_config(Some(&config));
+
+        assert!(filter.is_noise_callee("internal_helper"));
+        assert!(filter.is_noise_callee("crate::internal_helper"));
+        assert!(!filter.is_noise_callee("keep_me"));
     }
 }

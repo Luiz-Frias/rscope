@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use tree_sitter::Parser;
 
+use crate::context::ProjectSettings;
 use crate::error::RscopeError;
 use crate::imports::ImportBlock;
 use crate::parser::{LangId, detect_language, grammar_for};
@@ -35,6 +36,8 @@ pub struct CallGraph {
     pub(super) data: HashMap<PathBuf, FileCallData>,
     /// Project root for relative path resolution.
     project_root: PathBuf,
+    /// Project scan settings derived from `.rscope.toml`.
+    project_settings: ProjectSettings,
     /// All files discovered in the worktree (lazily populated).
     pub(super) project_files: Option<Vec<PathBuf>>,
     /// Reverse index: target_file → target_symbol → callers.
@@ -45,6 +48,14 @@ pub struct CallGraph {
 impl CallGraph {
     /// Create a new call graph for a project.
     pub fn new(project_root: PathBuf) -> Self {
+        Self::new_with_settings(project_root, None)
+    }
+
+    /// Create a new call graph for a project with explicit scan settings.
+    pub fn new_with_settings(
+        project_root: PathBuf,
+        project_settings: Option<&ProjectSettings>,
+    ) -> Self {
         // Canonicalize the project root so all paths are consistent.
         // Falls back to the raw path if canonicalization fails (e.g., the
         // directory was deleted between construction and use).
@@ -52,6 +63,7 @@ impl CallGraph {
         Self {
             data: HashMap::new(),
             project_root,
+            project_settings: project_settings.cloned().unwrap_or_default(),
             project_files: None,
             reverse_index: None,
         }
@@ -333,7 +345,10 @@ impl CallGraph {
     pub fn project_files(&mut self) -> &[PathBuf] {
         if self.project_files.is_none() {
             let project_root = self.project_root.clone();
-            self.project_files = Some(super::resolve::walk_project_files(&project_root).collect());
+            self.project_files = Some(super::resolve::walk_project_files_with_settings(
+                &project_root,
+                Some(&self.project_settings),
+            ));
         }
         self.project_files.as_deref().unwrap_or(&[])
     }

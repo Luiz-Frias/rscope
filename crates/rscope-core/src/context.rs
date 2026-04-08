@@ -192,6 +192,17 @@ fn validate_root_dir(root: PathBuf) -> Result<PathBuf, RscopeError> {
     Ok(root)
 }
 
+/// Resolve a depth parameter using explicit input, project config, then command fallback.
+pub fn resolve_depth(
+    explicit_depth: Option<usize>,
+    config: Option<&RscopeConfig>,
+    fallback: usize,
+) -> usize {
+    explicit_depth
+        .or_else(|| config.and_then(|cfg| cfg.defaults.depth))
+        .unwrap_or(fallback)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +268,18 @@ mod tests {
         let ctx = resolve_context(None, Some(dir.path())).expect("resolve");
         assert_eq!(ctx.root, dir.path().to_path_buf());
         assert!(ctx.config.is_none());
+    }
+
+    #[test]
+    fn configured_depth_overrides_command_fallbacks() {
+        let config = RscopeConfig {
+            defaults: DefaultSettings { depth: Some(7) },
+            ..RscopeConfig::default()
+        };
+
+        assert_eq!(resolve_depth(None, Some(&config), 3), 7);
+        assert_eq!(resolve_depth(Some(9), Some(&config), 3), 9);
+        assert_eq!(resolve_depth(None, None, 3), 3);
     }
 
     #[test]

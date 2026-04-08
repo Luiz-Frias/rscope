@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use rscope_core::context::ProjectSettings;
 use rscope_core::error::RscopeError;
 use rscope_core::landscape;
 use rscope_format::formatter::FormatConfig;
@@ -19,13 +20,17 @@ use rscope_format::{FormatKind, OutputFormatter, TextFormatter};
 /// # Examples
 ///
 /// ```
-/// let text = execute(".", 1).unwrap();
+/// let text = execute(".", 1, None).unwrap();
 /// assert!(!text.is_empty());
 /// ```
-pub fn execute(root: &str, depth: usize) -> Result<String, RscopeError> {
+pub fn execute(
+    root: &str,
+    depth: usize,
+    project_settings: Option<&ProjectSettings>,
+) -> Result<String, RscopeError> {
     let root_path = Path::new(root);
 
-    let scan = landscape::build_landscape(root_path, depth)?;
+    let scan = landscape::build_landscape_with_settings(root_path, depth, project_settings)?;
 
     let result = LandscapeResult {
         root: scan.root,
