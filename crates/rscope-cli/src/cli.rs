@@ -39,9 +39,9 @@ pub enum Command {
         #[arg(long)]
         file: Option<PathBuf>,
 
-        /// Max traversal depth.
-        #[arg(long, default_value = "3")]
-        depth: usize,
+        /// Max traversal depth. Uses project config when omitted.
+        #[arg(long)]
+        depth: Option<usize>,
 
         /// Direction: both, callers, callees.
         #[arg(long, default_value = "both")]
@@ -53,9 +53,9 @@ pub enum Command {
         /// Directory to map (defaults to project root).
         path: Option<PathBuf>,
 
-        /// Module depth to render.
-        #[arg(long, default_value = "3")]
-        depth: usize,
+        /// Module depth to render. Uses project config when omitted.
+        #[arg(long)]
+        depth: Option<usize>,
     },
 
     /// Find callers of a function (reverse lookup).
@@ -68,9 +68,9 @@ pub enum Command {
         #[arg(long)]
         file: Option<PathBuf>,
 
-        /// Recursive depth (1 = direct callers only).
-        #[arg(long, default_value = "1")]
-        depth: usize,
+        /// Recursive depth (1 = direct callers only). Uses project config when omitted.
+        #[arg(long)]
+        depth: Option<usize>,
 
         /// Show nested call chain tree (entry point → ... → target).
         #[arg(long)]
@@ -87,9 +87,9 @@ pub enum Command {
         #[arg(long)]
         file: Option<PathBuf>,
 
-        /// Max traversal depth.
-        #[arg(long, default_value = "5")]
-        depth: usize,
+        /// Max traversal depth. Uses project config when omitted.
+        #[arg(long)]
+        depth: Option<usize>,
     },
 }
 
@@ -104,4 +104,31 @@ pub enum DirectionArg {
     Both,
     Callers,
     Callees,
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use super::{Cli, Command};
+
+    #[test]
+    fn map_depth_is_none_when_flag_is_omitted() {
+        let cli = Cli::parse_from(["rscope", "map"]);
+
+        match cli.command {
+            Command::Map { depth, .. } => assert_eq!(depth, None),
+            _ => panic!("expected map command"),
+        }
+    }
+
+    #[test]
+    fn calls_depth_parses_explicit_flag() {
+        let cli = Cli::parse_from(["rscope", "calls", "--fn", "main", "--depth", "8"]);
+
+        match cli.command {
+            Command::Calls { depth, .. } => assert_eq!(depth, Some(8)),
+            _ => panic!("expected calls command"),
+        }
+    }
 }

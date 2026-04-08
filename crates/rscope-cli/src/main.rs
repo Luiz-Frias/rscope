@@ -2,11 +2,13 @@
 
 mod cli;
 mod commands;
+mod defaults;
 mod project;
 
 use clap::Parser;
 
 use cli::{Cli, Command};
+use defaults::{BLAST_RADIUS_DEPTH, CALLERS_DEPTH, CALLS_DEPTH, MAP_DEPTH, resolve_depth};
 use project::resolve_project_context;
 
 fn main() {
@@ -22,6 +24,7 @@ fn main() {
         },
     };
     let project_root = ctx.root;
+    let project_config = ctx.config;
 
     match &args.command {
         Command::BlastRadius {
@@ -34,7 +37,7 @@ fn main() {
                 &project_root,
                 function,
                 file.as_deref(),
-                *depth,
+                resolve_depth(*depth, project_config.as_ref(), BLAST_RADIUS_DEPTH),
                 *direction,
                 args.format,
                 args.budget,
@@ -44,7 +47,7 @@ fn main() {
             commands::map::run(
                 &project_root,
                 path.as_deref(),
-                *depth,
+                resolve_depth(*depth, project_config.as_ref(), MAP_DEPTH),
                 args.format,
                 args.budget,
             );
@@ -59,7 +62,7 @@ fn main() {
                 &project_root,
                 function,
                 file.as_deref(),
-                *depth,
+                resolve_depth(*depth, project_config.as_ref(), CALLERS_DEPTH),
                 *tree,
                 args.format,
                 args.budget,
@@ -74,7 +77,7 @@ fn main() {
                 &project_root,
                 function,
                 file.as_deref(),
-                *depth,
+                resolve_depth(*depth, project_config.as_ref(), CALLS_DEPTH),
                 args.format,
                 args.budget,
             );
