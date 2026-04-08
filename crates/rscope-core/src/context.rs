@@ -78,7 +78,7 @@ pub fn resolve_context(
     // 1. Explicit root argument
     if let Some(root) = explicit_root {
         let root = root.to_path_buf();
-        let config = load_config(&root);
+        let config = load_config(&root)?;
         return Ok(ProjectContext { root, config });
     }
 
@@ -93,12 +93,12 @@ pub fn resolve_context(
     // 2. .env file in from_dir
     if let Some(root) = read_env_root(&cwd) {
         let root = PathBuf::from(root);
-        let config = load_config(&root);
+        let config = load_config(&root)?;
         return Ok(ProjectContext { root, config });
     }
 
     // 3. .rscope.toml walk-up from from_dir
-    if let Some((root, config)) = find_config_walkup(&cwd) {
+    if let Some((root, config)) = find_config_walkup(&cwd)? {
         return Ok(ProjectContext {
             root,
             config: Some(config),
@@ -137,15 +137,18 @@ fn read_env_root(dir: &Path) -> Option<String> {
 }
 
 /// Walk up from `start` looking for `.rscope.toml`. Returns (parent_dir, parsed_config).
-fn find_config_walkup(start: &Path) -> Option<(PathBuf, RscopeConfig)> {
+fn find_config_walkup(start: &Path) -> Result<Option<(PathBuf, RscopeConfig)>, RscopeError> {
     let mut dir = start;
     loop {
         let config_path = dir.join(CONFIG_FILE_NAME);
         if config_path.is_file() {
-            let config = parse_config_file(&config_path).ok()?;
-            return Some((dir.to_path_buf(), config));
+            let config = parse_config_file(&config_path)?;
+            return Ok(Some((dir.to_path_buf(), config)));
         }
-        dir = dir.parent()?;
+        match dir.parent() {
+            Some(parent) => dir = parent,
+            None => return Ok(None),
+        }
     }
 }
 
@@ -156,17 +159,17 @@ fn parse_config_file(path: &Path) -> Result<RscopeConfig, RscopeError> {
         message: e.to_string(),
     })?;
     toml::from_str(&content).map_err(|e| RscopeError::ParseError {
-        message: format!("invalid .rscope.toml: {e}"),
+        message: format!("invalid .rscope.toml at {}: {e}", path.display()),
     })
 }
 
 /// Load config from a directory if `.rscope.toml` exists there.
-fn load_config(dir: &Path) -> Option<RscopeConfig> {
+fn load_config(dir: &Path) -> Result<Option<RscopeConfig>, RscopeError> {
     let config_path = dir.join(CONFIG_FILE_NAME);
     if config_path.is_file() {
-        parse_config_file(&config_path).ok()
+        parse_config_file(&config_path).map(Some)
     } else {
-        None
+        Ok(None)
     }
 }
 
@@ -319,5 +322,58 @@ depth = 7
         // Explicit root wins even when .env is present
         let ctx = resolve_context(Some(explicit.path()), Some(cwd_dir.path())).expect("resolve");
         assert_eq!(ctx.root, explicit.path().to_path_buf());
+    }
+
+    #[test]
+    fn resolve_explicit_root_errors_on_invalid_config() {
+        let dir = TempDir::new().expect("tempdir");
+        fs::write(dir.path().join(".rscope.toml"), "[defaults\n").expect("write invalid config");
+
+        let err = resolve_context(Some(dir.path()), None).expect_err("invalid config should fail");
+        match err {
+            RscopeError::ParseError { message } => {
+                assert!(message.contains(".rscope.toml"));
+                assert!(message.contains(&dir.path().join(".rscope.toml").display().to_string()));
+            },
+            other => panic!("expected parse error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resolve_walkup_errors_on_invalid_config() {
+        let dir = TempDir::new().expect("tempdir");
+        let sub = dir.path().join("a").join("b");
+        fs::create_dir_all(&sub).expect("mkdir");
+        fs::write(dir.path().join(".rscope.toml"), "[project\n").expect("write invalid config");
+
+        let err = resolve_context(None, Some(&sub)).expect_err("invalid config should fail");
+        match err {
+            RscopeError::ParseError { message } => {
+                assert!(message.contains(".rscope.toml"));
+                assert!(message.contains(&dir.path().join(".rscope.toml").display().to_string()));
+            },
+            other => panic!("expected parse error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resolve_env_root_errors_on_invalid_config() {
+        let root = TempDir::new().expect("tempdir");
+        let cwd = TempDir::new().expect("tempdir");
+        fs::write(root.path().join(".rscope.toml"), "[filter\n").expect("write invalid config");
+        fs::write(
+            cwd.path().join(".env"),
+            format!("RSCOPE_PROJECT_ROOT={}\n", root.path().display()),
+        )
+        .expect("write env");
+
+        let err = resolve_context(None, Some(cwd.path())).expect_err("invalid config should fail");
+        match err {
+            RscopeError::ParseError { message } => {
+                assert!(message.contains(".rscope.toml"));
+                assert!(message.contains(&root.path().join(".rscope.toml").display().to_string()));
+            },
+            other => panic!("expected parse error, got {other:?}"),
+        }
     }
 }
