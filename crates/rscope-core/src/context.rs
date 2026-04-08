@@ -77,7 +77,7 @@ pub fn resolve_context(
 ) -> Result<ProjectContext, RscopeError> {
     // 1. Explicit root argument
     if let Some(root) = explicit_root {
-        let root = root.to_path_buf();
+        let root = validate_root_dir(root.to_path_buf())?;
         let config = load_config(&root)?;
         return Ok(ProjectContext { root, config });
     }
@@ -92,7 +92,7 @@ pub fn resolve_context(
 
     // 2. .env file in from_dir
     if let Some(root) = read_env_root(&cwd) {
-        let root = PathBuf::from(root);
+        let root = validate_root_dir(PathBuf::from(root))?;
         let config = load_config(&root)?;
         return Ok(ProjectContext { root, config });
     }
@@ -107,7 +107,7 @@ pub fn resolve_context(
 
     // 4. from_dir as-is — no inference, no walk-up
     Ok(ProjectContext {
-        root: cwd,
+        root: validate_root_dir(cwd)?,
         config: None,
     })
 }
@@ -171,6 +171,25 @@ fn load_config(dir: &Path) -> Result<Option<RscopeConfig>, RscopeError> {
     } else {
         Ok(None)
     }
+}
+
+fn validate_root_dir(root: PathBuf) -> Result<PathBuf, RscopeError> {
+    if !root.exists() {
+        return Err(RscopeError::FileNotFound {
+            path: root.display().to_string(),
+        });
+    }
+
+    if !root.is_dir() {
+        return Err(RscopeError::InvalidRequest {
+            message: format!(
+                "resolved project root must be an existing directory: {}",
+                root.display()
+            ),
+        });
+    }
+
+    Ok(root)
 }
 
 #[cfg(test)]
@@ -374,6 +393,55 @@ depth = 7
                 assert!(message.contains(&root.path().join(".rscope.toml").display().to_string()));
             },
             other => panic!("expected parse error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resolve_explicit_root_errors_when_directory_is_missing() {
+        let dir = TempDir::new().expect("tempdir");
+        let missing = dir.path().join("missing-root");
+
+        let err = resolve_context(Some(&missing), None).expect_err("missing root should fail");
+        match err {
+            RscopeError::FileNotFound { path } => {
+                assert_eq!(path, missing.display().to_string());
+            },
+            other => panic!("expected file not found, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resolve_env_root_errors_when_directory_is_missing() {
+        let cwd = TempDir::new().expect("tempdir");
+        let missing = cwd.path().join("missing-root");
+        fs::write(
+            cwd.path().join(".env"),
+            format!("RSCOPE_PROJECT_ROOT={}\n", missing.display()),
+        )
+        .expect("write env");
+
+        let err = resolve_context(None, Some(cwd.path())).expect_err("missing root should fail");
+        match err {
+            RscopeError::FileNotFound { path } => {
+                assert_eq!(path, missing.display().to_string());
+            },
+            other => panic!("expected file not found, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resolve_explicit_root_errors_when_path_is_a_file() {
+        let dir = TempDir::new().expect("tempdir");
+        let file_path = dir.path().join("root.txt");
+        fs::write(&file_path, "not a directory").expect("write file");
+
+        let err = resolve_context(Some(&file_path), None).expect_err("file root should fail");
+        match err {
+            RscopeError::InvalidRequest { message } => {
+                assert!(message.contains("directory"));
+                assert!(message.contains(&file_path.display().to_string()));
+            },
+            other => panic!("expected invalid request, got {other:?}"),
         }
     }
 }
