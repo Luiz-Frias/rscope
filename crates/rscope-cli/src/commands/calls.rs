@@ -3,7 +3,11 @@
 use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
-use rscope_format::convert::{core_to_display, count_files_in_tree, filter_noise};
+use rscope_core::context::RscopeConfig;
+use rscope_core::filter::NoiseFilter;
+use rscope_format::convert::{
+    core_to_display_with_noise_filter, count_files_in_tree, filter_noise_with,
+};
 use rscope_format::formatter::FormatConfig;
 use rscope_format::types::{BlastRadiusResult, Direction};
 use rscope_format::{FormatKind, JsonFormatter, OutputFormatter, TextFormatter};
@@ -13,13 +17,18 @@ use crate::cli::Format;
 /// Execute the calls (forward tree) command.
 pub fn run(
     project_root: &Path,
+    project_config: Option<&RscopeConfig>,
     function: &str,
     file: Option<&Path>,
     depth: usize,
     format: Format,
     budget: Option<usize>,
 ) {
-    let mut graph = CallGraph::new(project_root.to_path_buf());
+    let mut graph = CallGraph::new_with_settings(
+        project_root.to_path_buf(),
+        project_config.map(|cfg| &cfg.project),
+    );
+    let noise_filter = NoiseFilter::from_config(project_config);
 
     let target_file = match file {
         Some(f) => f.to_path_buf(),
@@ -34,7 +43,13 @@ pub fn run(
     };
 
     let callees = match graph.forward_tree(&target_file, function, depth) {
-        Ok(tree) => filter_noise(tree.children.into_iter().map(core_to_display).collect()),
+        Ok(tree) => filter_noise_with(
+            tree.children
+                .into_iter()
+                .map(|child| core_to_display_with_noise_filter(child, &noise_filter))
+                .collect(),
+            &noise_filter,
+        ),
         Err(e) => {
             eprintln!("error: {e}");
             return;

@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 use rscope_core::callgraph::CallGraph;
+use rscope_core::context::{ProjectSettings, RscopeConfig, resolve_depth};
 use rscope_core::error::RscopeError;
+use rscope_core::filter::NoiseFilter;
 
 /// TTL for the project-level CallGraph cache.
 ///
@@ -37,6 +39,8 @@ struct CacheEntry {
 pub struct GraphState {
     inner: Arc<Mutex<CacheEntry>>,
     project_root: PathBuf,
+    config: Option<RscopeConfig>,
+    noise_filter: NoiseFilter,
 }
 
 impl std::fmt::Debug for GraphState {
@@ -47,6 +51,7 @@ impl std::fmt::Debug for GraphState {
         };
         f.debug_struct("GraphState")
             .field("project_root", &self.project_root)
+            .field("has_config", &self.config.is_some())
             .field("cached", &cached)
             .finish()
     }
@@ -54,19 +59,38 @@ impl std::fmt::Debug for GraphState {
 
 impl GraphState {
     /// Create a new GraphState for a project root directory.
-    pub fn new(project_root: PathBuf) -> Self {
+    pub fn new(project_root: PathBuf, config: Option<RscopeConfig>) -> Self {
+        let noise_filter = NoiseFilter::from_config(config.as_ref());
         Self {
             inner: Arc::new(Mutex::new(CacheEntry {
                 graph: None,
                 created_at: None,
             })),
             project_root,
+            config,
+            noise_filter,
         }
     }
 
     /// The project root this state is bound to.
     pub fn project_root(&self) -> &Path {
         &self.project_root
+    }
+
+    pub fn project_settings(&self) -> Option<&ProjectSettings> {
+        self.config.as_ref().map(|config| &config.project)
+    }
+
+    pub fn noise_filter(&self) -> &NoiseFilter {
+        &self.noise_filter
+    }
+
+    pub fn resolve_depth(&self, requested_depth: Option<u32>, fallback: usize) -> usize {
+        resolve_depth(
+            requested_depth.map(|depth| depth as usize),
+            self.config.as_ref(),
+            fallback,
+        )
     }
 
     /// Run a closure with mutable access to the CallGraph.
@@ -98,7 +122,10 @@ impl GraphState {
                     self.project_root.display(),
                     stale
                 );
-                entry.graph = Some(CallGraph::new(self.project_root.clone()));
+                entry.graph = Some(CallGraph::new_with_settings(
+                    self.project_root.clone(),
+                    self.project_settings(),
+                ));
                 entry.created_at = Some(Instant::now());
             }
 

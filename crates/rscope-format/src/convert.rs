@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use rscope_core::callgraph::{CallTreeNode, CallersResult};
-use rscope_core::filter::is_noise_callee;
+use rscope_core::filter::NoiseFilter;
 
 use crate::types::DisplayNode;
 
@@ -16,6 +16,14 @@ use crate::types::DisplayNode;
 /// Recursively filters stdlib receiver methods (`.len()`, `.iter()`, etc.)
 /// from the callee tree at every depth level.
 pub fn core_to_display(node: CallTreeNode) -> DisplayNode {
+    core_to_display_with_noise_filter(node, &NoiseFilter::default())
+}
+
+/// Convert a core CallTreeNode using a caller-provided noise filter.
+pub fn core_to_display_with_noise_filter(
+    node: CallTreeNode,
+    noise_filter: &NoiseFilter,
+) -> DisplayNode {
     DisplayNode {
         name: node.name,
         file: node.file,
@@ -25,17 +33,22 @@ pub fn core_to_display(node: CallTreeNode) -> DisplayNode {
         children: node
             .children
             .into_iter()
-            .filter(|child| !is_noise_callee(&child.name))
-            .map(core_to_display)
+            .filter(|child| !noise_filter.is_noise_callee(&child.name))
+            .map(|child| core_to_display_with_noise_filter(child, noise_filter))
             .collect(),
     }
 }
 
 /// Filter top-level noise callees from a DisplayNode list.
 pub fn filter_noise(nodes: Vec<DisplayNode>) -> Vec<DisplayNode> {
+    filter_noise_with(nodes, &NoiseFilter::default())
+}
+
+/// Filter top-level noise callees using a caller-provided noise filter.
+pub fn filter_noise_with(nodes: Vec<DisplayNode>, noise_filter: &NoiseFilter) -> Vec<DisplayNode> {
     nodes
         .into_iter()
-        .filter(|n| !is_noise_callee(&n.name))
+        .filter(|n| !noise_filter.is_noise_callee(&n.name))
         .collect()
 }
 

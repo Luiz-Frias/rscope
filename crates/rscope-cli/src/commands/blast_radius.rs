@@ -3,9 +3,11 @@
 use std::path::Path;
 
 use rscope_core::callgraph::CallGraph;
+use rscope_core::context::RscopeConfig;
+use rscope_core::filter::NoiseFilter;
 
 use rscope_format::convert::{
-    callers_to_display, core_to_display, count_files_in_tree, filter_noise,
+    callers_to_display, core_to_display_with_noise_filter, count_files_in_tree, filter_noise_with,
 };
 use rscope_format::formatter::FormatConfig;
 use rscope_format::types::{BlastRadiusResult, Direction};
@@ -16,6 +18,7 @@ use crate::cli::{DirectionArg, Format};
 /// Execute the blast-radius command.
 pub fn run(
     project_root: &Path,
+    project_config: Option<&RscopeConfig>,
     function: &str,
     file: Option<&Path>,
     depth: usize,
@@ -29,7 +32,11 @@ pub fn run(
         DirectionArg::Callees => Direction::CalleesOnly,
     };
 
-    let mut graph = CallGraph::new(project_root.to_path_buf());
+    let mut graph = CallGraph::new_with_settings(
+        project_root.to_path_buf(),
+        project_config.map(|cfg| &cfg.project),
+    );
+    let noise_filter = NoiseFilter::from_config(project_config);
 
     // Resolve the target file — uses graph's cached symbol data
     let target_file = match file {
@@ -47,7 +54,13 @@ pub fn run(
     // Build callees (forward tree), filtering stdlib noise
     let callees = if direction_fmt != Direction::CallersOnly {
         match graph.forward_tree(&target_file, function, depth) {
-            Ok(tree) => filter_noise(tree.children.into_iter().map(core_to_display).collect()),
+            Ok(tree) => filter_noise_with(
+                tree.children
+                    .into_iter()
+                    .map(|child| core_to_display_with_noise_filter(child, &noise_filter))
+                    .collect(),
+                &noise_filter,
+            ),
             Err(e) => {
                 log::warn!("forward_tree failed: {e}");
                 vec![]

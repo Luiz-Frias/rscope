@@ -4,7 +4,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::callgraph::{is_excluded_dir_name, walk_project_files};
+use crate::callgraph::{
+    is_excluded_project_dir, is_supported_project_file_with_settings, walk_project_files,
+    walk_project_files_with_settings,
+};
+use crate::context::ProjectSettings;
 use crate::error::RscopeError;
 use crate::imports;
 use crate::parser::lang::detect_language;
@@ -37,8 +41,20 @@ pub struct LandscapeScan {
 /// Walks the directory tree, parses each source file for symbols,
 /// and aggregates counts by directory. Detects cross-module import edges.
 pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, RscopeError> {
+    build_landscape_with_settings(root, max_depth, None)
+}
+
+/// Build a directory landscape honoring project scan settings.
+pub fn build_landscape_with_settings(
+    root: &Path,
+    max_depth: usize,
+    project_settings: Option<&ProjectSettings>,
+) -> Result<LandscapeScan, RscopeError> {
     let provider = TreeSitterProvider::new();
-    let project_files: Vec<PathBuf> = walk_project_files(root).collect();
+    let project_files: Vec<PathBuf> = match project_settings {
+        Some(settings) => walk_project_files_with_settings(root, Some(settings)),
+        None => walk_project_files(root).collect(),
+    };
     let first_party_modules: HashSet<String> = project_files
         .iter()
         .map(|file_path| module_name(root, file_path))
@@ -93,7 +109,7 @@ pub fn build_landscape(root: &Path, max_depth: usize) -> Result<LandscapeScan, R
 
     // Build directory tree
     let root_str = root.display().to_string();
-    let entries = build_tree(root, root, &file_symbols, 0, max_depth);
+    let entries = build_tree(root, root, &file_symbols, 0, max_depth, project_settings);
 
     // Count totals
     let total_functions = count_functions(&entries);
@@ -135,6 +151,7 @@ fn build_tree(
     file_symbols: &HashMap<PathBuf, Vec<FileSymbolInfo>>,
     current_depth: usize,
     max_depth: usize,
+    project_settings: Option<&ProjectSettings>,
 ) -> Vec<LandscapeNode> {
     if current_depth >= max_depth {
         return vec![];
@@ -156,11 +173,11 @@ fn build_tree(
             .to_string();
 
         if path.is_dir() {
-            let dir_name = path.file_name().unwrap_or_default().to_string_lossy();
-            // Skip hidden/build dirs
-            if is_excluded_dir_name(dir_name.as_ref()) {
+            if is_excluded_project_dir(project_root, &path, project_settings) {
                 continue;
             }
+
+            let dir_name = path.file_name().unwrap_or_default().to_string_lossy();
 
             // Don't burn depth on well-known passthrough dirs like `src/`.
             // A Rust workspace `crates/foo/src/*.rs` would otherwise need
@@ -177,6 +194,7 @@ fn build_tree(
                 file_symbols,
                 current_depth + depth_cost,
                 max_depth,
+                project_settings,
             );
             if children.is_empty() {
                 continue; // Skip empty dirs
@@ -193,7 +211,7 @@ fn build_tree(
                 symbols: vec![],
                 children,
             });
-        } else if detect_language(&path).is_some() {
+        } else if is_supported_project_file_with_settings(&path, project_settings) {
             let syms = file_symbols.get(&path).cloned().unwrap_or_default();
             let pub_fns = syms
                 .iter()
@@ -327,7 +345,8 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{LandscapeNode, build_landscape};
+    use super::{LandscapeNode, build_landscape, build_landscape_with_settings};
+    use crate::context::ProjectSettings;
 
     fn find_entry<'a>(entries: &'a [LandscapeNode], path: &str) -> Option<&'a LandscapeNode> {
         entries.iter().find_map(|entry| {
@@ -448,5 +467,36 @@ mod tests {
             "expected stdlib os edge to stay filtered, got {:?}",
             scan.cross_module_edges
         );
+    }
+
+    #[test]
+    fn build_landscape_honors_language_and_exclude_settings() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("app")).unwrap();
+        fs::create_dir_all(dir.path().join("vendor")).unwrap();
+        fs::write(dir.path().join("app/main.rs"), "pub fn main() {}\n").unwrap();
+        fs::write(
+            dir.path().join("app/helper.py"),
+            "def helper():\n    return 1\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("vendor/ignored.rs"),
+            "pub fn ignored() {}\n",
+        )
+        .unwrap();
+
+        let settings = ProjectSettings {
+            languages: Some(vec!["rust".to_string()]),
+            exclude: vec!["vendor".to_string()],
+        };
+
+        let scan = build_landscape_with_settings(dir.path(), 10, Some(&settings)).unwrap();
+        let mut paths = Vec::new();
+        collect_paths(&scan.entries, &mut paths);
+
+        assert!(paths.iter().any(|path| path.ends_with("app/main.rs")));
+        assert!(paths.iter().all(|path| !path.contains("helper.py")));
+        assert!(paths.iter().all(|path| !path.contains("vendor")));
     }
 }

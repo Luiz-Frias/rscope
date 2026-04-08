@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use rscope_core::context::RscopeConfig;
 use rscope_core::landscape;
 use rscope_format::formatter::FormatConfig;
 use rscope_format::types::LandscapeResult;
@@ -36,6 +37,7 @@ use crate::cli::Format;
 /// ```
 pub fn run(
     project_root: &Path,
+    project_config: Option<&RscopeConfig>,
     path: Option<&Path>,
     depth: usize,
     format: Format,
@@ -47,7 +49,11 @@ pub fn run(
         None => project_root.to_path_buf(),
     };
 
-    let scan = match landscape::build_landscape(&map_root, depth) {
+    let scan = match landscape::build_landscape_with_settings(
+        &map_root,
+        depth,
+        project_config.map(|config| &config.project),
+    ) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("error: {e}");

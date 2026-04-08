@@ -28,7 +28,7 @@ fn main() {
 
     log::info!("rscope-mcp starting, root={}", ctx.root.display());
 
-    let state = Arc::new(GraphState::new(ctx.root));
+    let state = Arc::new(GraphState::new(ctx.root, ctx.config));
     let service = RscopeService::new(Arc::clone(&state));
 
     let rt = tokio::runtime::Builder::new_current_thread()

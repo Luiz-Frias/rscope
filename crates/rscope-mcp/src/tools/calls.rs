@@ -4,7 +4,7 @@ use std::path::Path;
 
 use rscope_core::callgraph::{CallGraph, CallTreeNode};
 use rscope_core::error::RscopeError;
-use rscope_core::filter::is_noise_callee;
+use rscope_core::filter::NoiseFilter;
 use rscope_format::core_text::{self, CallTreeChild};
 
 /// Execute forward call tree on a pre-resolved target file.
@@ -13,14 +13,15 @@ pub fn execute(
     function: &str,
     target_file: &Path,
     depth: usize,
+    noise_filter: &NoiseFilter,
 ) -> Result<String, RscopeError> {
     let result = graph.forward_tree(target_file, function, depth)?;
 
     let children: Vec<CallTreeChild> = result
         .children
         .into_iter()
-        .filter(|c| !is_noise_callee(&c.name))
-        .map(core_to_child)
+        .filter(|c| !noise_filter.is_noise_callee(&c.name))
+        .map(|child| core_to_child(child, noise_filter))
         .collect();
 
     Ok(core_text::format_call_tree_text(
@@ -33,7 +34,7 @@ pub fn execute(
     ))
 }
 
-fn core_to_child(node: CallTreeNode) -> CallTreeChild {
+fn core_to_child(node: CallTreeNode, noise_filter: &NoiseFilter) -> CallTreeChild {
     CallTreeChild {
         name: node.name,
         file: node.file,
@@ -42,8 +43,8 @@ fn core_to_child(node: CallTreeNode) -> CallTreeChild {
         children: node
             .children
             .into_iter()
-            .filter(|c| !is_noise_callee(&c.name))
-            .map(core_to_child)
+            .filter(|c| !noise_filter.is_noise_callee(&c.name))
+            .map(|child| core_to_child(child, noise_filter))
             .collect(),
     }
 }

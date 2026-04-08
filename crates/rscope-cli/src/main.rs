@@ -25,6 +25,7 @@ fn main() {
     };
     let project_root = ctx.root;
     let project_config = ctx.config;
+    let project_config_ref = project_config.as_ref();
 
     match &args.command {
         Command::BlastRadius {
@@ -35,9 +36,10 @@ fn main() {
         } => {
             commands::blast_radius::run(
                 &project_root,
+                project_config_ref,
                 function,
                 file.as_deref(),
-                resolve_depth(*depth, project_config.as_ref(), BLAST_RADIUS_DEPTH),
+                resolve_depth(*depth, project_config_ref, BLAST_RADIUS_DEPTH),
                 *direction,
                 args.format,
                 args.budget,
@@ -46,8 +48,9 @@ fn main() {
         Command::Map { path, depth } => {
             commands::map::run(
                 &project_root,
+                project_config_ref,
                 path.as_deref(),
-                resolve_depth(*depth, project_config.as_ref(), MAP_DEPTH),
+                resolve_depth(*depth, project_config_ref, MAP_DEPTH),
                 args.format,
                 args.budget,
             );
@@ -60,9 +63,10 @@ fn main() {
         } => {
             commands::callers::run(
                 &project_root,
+                project_config_ref,
                 function,
                 file.as_deref(),
-                resolve_depth(*depth, project_config.as_ref(), CALLERS_DEPTH),
+                resolve_depth(*depth, project_config_ref, CALLERS_DEPTH),
                 *tree,
                 args.format,
                 args.budget,
@@ -75,9 +79,10 @@ fn main() {
         } => {
             commands::calls::run(
                 &project_root,
+                project_config_ref,
                 function,
                 file.as_deref(),
-                resolve_depth(*depth, project_config.as_ref(), CALLS_DEPTH),
+                resolve_depth(*depth, project_config_ref, CALLS_DEPTH),
                 args.format,
                 args.budget,
             );

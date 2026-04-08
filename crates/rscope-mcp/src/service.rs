@@ -84,7 +84,7 @@ impl RscopeService {
         description = "Compute the blast radius of a function: who calls it (callers) and what it calls (callees), transitively. Returns structured text showing callers, callees, signature, and files touched. Use this before refactoring to understand scope of impact."
     )]
     async fn blast_radius(&self, Parameters(params): Parameters<BlastRadiusParams>) -> String {
-        let depth = params.depth.unwrap_or(3) as usize;
+        let depth = self.state.resolve_depth(params.depth, 3);
         let dir = match params.direction.as_deref() {
             Some("callers") => Direction::CallersOnly,
             Some("callees") => Direction::CalleesOnly,
@@ -99,12 +99,13 @@ impl RscopeService {
         // Clone into owned values for the 'static + Send closure
         let function = params.function.clone();
         let file = params.file.clone();
+        let noise_filter = self.state.noise_filter().clone();
 
         match self
             .state
             .with_graph(move |graph| {
                 let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-                tools::blast_radius::execute(graph, &function, &target, depth, dir)
+                tools::blast_radius::execute(graph, &function, &target, depth, dir, &noise_filter)
             })
             .await
         {
@@ -117,7 +118,7 @@ impl RscopeService {
         description = "Find all callers of a function (reverse lookup). Returns AI-optimized text with callers grouped by file."
     )]
     async fn callers(&self, Parameters(params): Parameters<SymbolQueryParams>) -> String {
-        let depth = params.depth.unwrap_or(1) as usize;
+        let depth = self.state.resolve_depth(params.depth, 1);
         let function = params.function.clone();
         let file = params.file.clone();
 
@@ -138,15 +139,16 @@ impl RscopeService {
         description = "Forward call tree: what does this function call? Returns AI-optimized text with recursive call hierarchy."
     )]
     async fn calls(&self, Parameters(params): Parameters<SymbolQueryParams>) -> String {
-        let depth = params.depth.unwrap_or(5) as usize;
+        let depth = self.state.resolve_depth(params.depth, 5);
         let function = params.function.clone();
         let file = params.file.clone();
+        let noise_filter = self.state.noise_filter().clone();
 
         match self
             .state
             .with_graph(move |graph| {
                 let target = tools::resolve_target_file(graph, &function, file.as_deref())?;
-                tools::calls::execute(graph, &function, &target, depth)
+                tools::calls::execute(graph, &function, &target, depth, &noise_filter)
             })
             .await
         {
@@ -166,9 +168,9 @@ impl RscopeService {
                 None => return "rscope error: project root path is not valid UTF-8".to_string(),
             },
         };
-        let depth = params.depth.unwrap_or(3) as usize;
+        let depth = self.state.resolve_depth(params.depth, 3);
 
-        match tools::map::execute(root, depth) {
+        match tools::map::execute(root, depth, self.state.project_settings()) {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
@@ -178,7 +180,7 @@ impl RscopeService {
         description = "Impact analysis: enriched callers with signatures, entry point status, call site source lines, and parameter names. More detailed than 'callers'."
     )]
     async fn impact(&self, Parameters(params): Parameters<SymbolQueryParams>) -> String {
-        let depth = params.depth.unwrap_or(5) as usize;
+        let depth = self.state.resolve_depth(params.depth, 5);
         let function = params.function.clone();
         let file = params.file.clone();
 
@@ -199,7 +201,7 @@ impl RscopeService {
         description = "Trace how a variable/expression flows through assignments and function calls across files. Useful for understanding data dependencies."
     )]
     async fn trace_data(&self, Parameters(params): Parameters<TraceDataParams>) -> String {
-        let depth = params.depth.unwrap_or(5) as usize;
+        let depth = self.state.resolve_depth(params.depth, 5);
         let function = params.function.clone();
         let expression = params.expression.clone();
         let file = params.file.clone();
@@ -215,6 +217,42 @@ impl RscopeService {
             Ok(text) => text,
             Err(e) => format!("rscope error [{}]: {e}", e.code()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::Arc;
+
+    use rmcp::handler::server::wrapper::Parameters;
+    use tempfile::tempdir;
+
+    use super::{MapParams, RscopeService};
+    use crate::state::GraphState;
+
+    #[test]
+    fn map_uses_project_config_depth_when_param_is_omitted() {
+        let dir = tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join("src")).expect("mkdir");
+        fs::write(dir.path().join("src/lib.rs"), "pub fn top() {}\n").expect("write source");
+
+        let config = rscope_core::context::RscopeConfig {
+            defaults: rscope_core::context::DefaultSettings { depth: Some(7) },
+            ..rscope_core::context::RscopeConfig::default()
+        };
+        let state = Arc::new(GraphState::new(dir.path().to_path_buf(), Some(config)));
+        let service = RscopeService::new(state);
+
+        let output = service.map(Parameters(MapParams {
+            path: None,
+            depth: None,
+        }));
+
+        assert!(
+            output.contains("depth: 7"),
+            "stdout did not contain configured depth:\n{output}"
+        );
     }
 }
 
